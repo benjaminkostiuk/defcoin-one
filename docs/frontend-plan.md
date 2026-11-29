@@ -1,0 +1,361 @@
+## Overview
+
+Note: Not everything in this plan is finalized, some things are proposed. If you have a better idea, ask before coding. Once finalized in code, update this plan.
+
+Build a client-only React app that reads and edits data through the FastAPI backend. The server stays the source of truth for trades and calculations; the browser displays them, saves journal edits and draws the chart. This plan implements the project's _User Requirements_ document and builds on the _Backend - Architecture & Implementation Plan_. Library versions and facts were checked on Nov 28, 2026.
+
+| Decision        | Choice                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| App type        | Single-page app built with Vite, deployed as static files on Vercel                      |
+| Components      | shadcn/ui on Tailwind CSS v4                                                             |
+| Chart           | KLineChart v10, confirmed by a short spike; Lightweight Charts as fallback               |
+| Candle data     | Coinbase Exchange for crypto, fetched through the backend                                |
+| Calendar        | No new library: React DayPicker (already under shadcn's Calendar) with a custom day cell |
+| Server data     | TanStack Query over the generated Hey API client                                         |
+| Tables          | TanStack Table v9 with server-side sort, filter and paging                               |
+| Routing         | TanStack Router, with filters kept in the URL                                            |
+| Notes editor    | Tiptap, saving Markdown                                                                  |
+| Format and lint | Biome; `tsc` for types                                                                   |
+
+SPA is proposed over Next.js because every page sits behind a login, there is nothing to pre-render, and the backend already owns the server side.
+
+## Chart
+
+Neither candidate ships a risk-reward tool, so we build that either way. The difference is how much of the interaction the library handles for us.
+
+|Need|KLineChart 10.1|Lightweight Charts 5.3|
+|---|---|---|
+|License|Apache-2.0|Apache-2.0, [TradingView attribution required](https://www.npmjs.com/package/lightweight-charts)|
+|Fills at time and price|Custom overlay; points are time and value|Built-in [price-positioned markers](https://tradingview.github.io/lightweight-charts/docs/release-notes), or a custom primitive|
+|Trend and horizontal lines|[Built in](https://klinecharts.com/en-US/guide/overlay)|Not built in; plugin or own code|
+|Rectangle|Custom overlay|Plugin or own code|
+|Draggable RR tool|Custom overlay with [drag start, move and end events](https://klinecharts.com/en-US/guide/overlay)|Custom primitive plus our own drag handling, or a third-party plugin|
+|ET time axis|[`setTimezone`](https://klinecharts.com/en-US/api/instance/setTimezone)|[No time zone support](https://tradingview.github.io/lightweight-charts/docs/time-zones); we convert or format times|
+|Timeframes|Data loader keyed by period|We swap the series data|
+|Size, minified and gzipped|About 61 KB|About 61 KB|
+|Main risk|Smaller community (4.3k GitHub stars); v10 is a major upgrade from July 2026|More code to write and maintain|
+
+**Why KLineChart is proposed:** drawings, drag events and time zones are the hard parts of T-2 to T-4, and it covers more of them. The backend plan named Lightweight Charts as a candidate and asked for this check.
+
+**Other options**
+
+- [`lightweight-charts-drawing`](https://github.com/deepentropy/lightweight-charts-drawing) (MIT) adds 86 tools to Lightweight Charts, including long and short position. It was first published in Feb 2026, is still 0.x with breaking changes, and the npm package lists one maintainer. Its position tool stores entry as a draggable point, while our entry must stay fixed to the open price. If the fallback is used, pin the version and review it, since it runs inside your logged-in session.
+- TradingView Advanced Charts is ruled out: TradingView [does not provide it for personal use](https://in.tradingview.com/free-charting-libraries/).
+
+### Spike (2 to 3 days, before feature work)
+
+Use the sample BTC trades and a saved file of Coinbase BTC-USD candles. KLineChart passes if all of these work; otherwise repeat with Lightweight Charts.
+
+1. Markers sit at the exact fill price on the right candle on every timeframe, including several fills in one candle.
+2. Hover shows quantity, price and ET time.
+3. The RR tool drags stop and target, keeps entry fixed, and reports the final prices once on release.
+4. Trend line, horizontal line and rectangle can be drawn, moved and deleted.
+5. The ET axis is correct across a daylight saving change, and 4h and 1D candles show the right dates.
+6. The view opens framed around the trade, and the price axis includes SL, TP and all fills.
+7. Panning left loads older candles.
+8. Switching timeframe keeps drawings and overlays in place.
+9. Light and dark themes can be applied.
+
+### Wrapper design
+
+All chart code lives in `features/chart/` behind our own interface, so a library change stays in one folder.
+
+```tsx
+<TradeChart
+  candles={candles}            // numbers, for drawing only
+  interval={interval}
+  fills={trade.fills}
+  levels={{ entry, stopLoss, takeProfit, sources }}
+  direction={trade.direction}
+  onLevelsCommit={(changed) => save(changed)}  // decimal strings
+  onNeedOlder={loadOlder}
+/>
+```
+
+- Create the chart once in a ref and update it through effects. Dispose it on unmount; test under React Strict Mode.
+- Dragging stays inside the chart. React state and the API are updated only on release.
+- Load the chart code only on the details page.
+
+### Fills on the chart (T-3)
+
+- Draw buys and sells with different shape, position and color, so color is not the only cue.
+- A fill's horizontal position is its candle; its vertical position is the exact price.
+- When fills overlap, show one marker with a count; hover lists each fill.
+- Hovering a row in the fills table highlights its marker, and the reverse.
+- Use `quantity` (this trade's share) and note `fill_quantity` when a fill was split.
+
+### Candle data (Coinbase)
+
+Crypto candles come from the [Coinbase Exchange candles endpoint](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-candles), which needs no API key. The browser never calls Coinbase; it asks `GET /trades/{id}/candles`, and the backend fetches and normalizes the data.
+
+|Coinbase behavior|How we handle it|
+|---|---|
+|Offers 1m, 5m, 15m, 1h, 6h and 1D|No 4h, so the backend builds it from 1h candles. 6h is not offered in the app|
+|At most 300 candles per request|The backend splits longer ranges into several requests|
+|May return candles before the requested start|The backend trims them|
+|Intervals with no trades have no candle; data may be incomplete|The chart accepts gaps. **Proposed:** place a fill that has no candle on the previous one and keep its exact time in the tooltip|
+|Spot prices, while your trades are perpetuals|Label the chart, for example "Coinbase BTC-USD spot". Fills may sit slightly outside a candle; PnL is unaffected|
+
+- **Match instruments explicitly.** The backend maps each supported instrument to a Coinbase product. Never match on ticker alone, since the same letters can mean a different asset. Real-world-asset contracts, such as `ANT` in your sample, get no Coinbase chart.
+- **No match (agreed for v1, no second source):** show "No chart data for this instrument". SL and TP stay editable in the form (T-6).
+- **Day boundaries:** check how 4h and 1D candles line up on the ET axis. If they start on UTC boundaries, a daily candle begins the previous evening in ET and must still be labelled with the right day.
+- **Terms:** use is subject to Coinbase's [Market Data Terms of Use](https://www.coinbase.com/legal/market_data), which limit it to personal or research purposes. Read them before building, including what they allow for storing data.
+- **Caching (proposed):** the backend saves fetched candles for faster reloads, if the terms allow it.
+
+### Timeframes
+
+- Proposed set: 1m, 5m, 15m, 1h, 4h, 1D.
+- Open on the smallest timeframe that shows the whole trade in roughly 150 candles or fewer, with padding on both sides.
+- Disable timeframes with no data for the trade and say why.
+- Without candles, hide only the chart.
+
+### Risk-reward tool and journal sync (T-4, T-5)
+
+The chart and the journal form show the same values and save through the same path.
+
+|Situation|Behavior|
+|---|---|
+|Entry, SL and TP known|Risk and reward zones with RR, price and $ distance labels|
+|Only SL or only TP|Show that side, plus an "Add TP" or "Add SL" handle|
+|Neither|"Set SL / TP" button places default levels to drag; nothing saves until you drop one|
+|Dragging|Live preview of RR, computed in the browser|
+|Release|Save only the changed field; its source becomes Manual; offer Undo|
+|Estimated value|Dashed line and "Estimated" label; dragging converts it to Manual|
+|Typed in the form|Chart updates after the save returns|
+|Reset to automatic|Send `null` (S-6)|
+|Stop dragged past entry|**Proposed:** block it on the chart; typing it is still allowed and R follows the requirements|
+|Expected RR or R overridden|The override would hide the effect of a drag. **Proposed:** clear the Expected RR override on drag; keep an R override and mark it|
+
+- Round dragged prices to the instrument's precision and send them as strings.
+- Horizontally, the zones span from the open time to the close time (or the latest candle).
+- Drawings are not saved in v1, so label the drawing toolbar "not saved".
+
+## Calendar
+
+shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadcn.com/docs/components/calendar), which accepts a custom `DayButton` and shows several months. No scheduler library (FullCalendar and similar) is needed, since there are no timed events.
+
+|Requirement|Approach|
+|---|---|
+|K-1 pick months|Our own month toggle grid in a Popover; render one calendar per chosen month|
+|K-2 day colors|Custom `DayButton` showing the value, tinted green, red, yellow or plain, with a sign on the number|
+|K-3 $ or R|Toggle Group; badge on days with trades missing R|
+|K-4 multi-select|Our own selection state: click, Shift-click range and pointer drag, across months. Not built in as a whole|
+|K-4 combined value|Sum in the browser with `decimal.js`: value, trade count, wins, losses, break-evens|
+|K-5 totals and day list|Month total in each header; a Sheet lists the day's trades from `GET /trades`|
+
+- Keep one shared `CalendarView` selection, not one per month.
+- Treat days as `YYYY-MM-DD` ET strings. `new Date("2026-11-01")` reads as UTC and shows the previous day in Toronto.
+- Support keyboard selection as well as drag.
+- DayPicker v10 [renamed the package](https://daypicker.dev/upgrading) to `@daypicker/react` and removed old class names and event props. Check that the generated shadcn component matches the installed version.
+- The date range filter in the list view (L-5) uses the same Calendar in range mode.
+
+## UI and components
+
+### shadcn/ui setup
+
+- shadcn now [defaults new projects to Base UI](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default); Radix is still supported. Use Base UI, and watch for older examples written for Radix.
+- Components are copied into `components/ui/`. Keep edits there small so updates can be merged.
+- Components needed: Sidebar, Button, Table, Pagination, Calendar, Popover, Sheet, Dialog, Alert Dialog, Alert, Form fields, Input, Textarea, Combobox, Select, Toggle Group, Tabs, Badge, Tooltip, Skeleton, Toast, Dropdown Menu.
+- Icons: Lucide.
+
+### Pages
+
+|Route|Contents|
+|---|---|
+|`/login`|Password form; handles the rate-limit error|
+|`/trades?view=list`|Ongoing and past tables, filters, totals|
+|`/trades?view=calendar`|Month calendars, selection summary|
+|`/trades/$tradeId`|Fields, chart, fills, journal|
+|`/connections`|List, add, edit, delete, CSV import, sync log|
+
+The shell has the side panel (Trades, Connections, sync status, log out) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer.
+
+### List view
+
+- TanStack Table in manual mode: the server sorts, filters and pages (L-3 to L-5). shadcn's [data table guide uses v9](https://ui.shadcn.com/docs/components/base/data-table), so ignore v8 examples.
+- Filters, sort, page and page size live in the URL, so Back from a trade restores the view.
+- Sticky header and pinned Asset column with CSS (L-2). With at most 100 rows a page, no row virtualization is needed.
+- Totals come from `GET /trades/summary`, never from the visible page (L-6).
+- Ongoing rows gain unrealized PnL and its as-of time with API sync (L-8).
+
+### Trade details and journal
+
+- Layout: header with result and outcome, chart, then fields and journal, then fills.
+- Each overridable field shows its source (Manual, Exchange, Estimated) and "Reset to automatic".
+- Provisional PnL and review flags are visible badges.
+- Outcome can be set to Break-even or reset (O-2).
+- v1 lists fills. The order list and the cancelled SL/TP toggle (T-1) arrive with API sync.
+- Strategy is a Combobox that suggests earlier entries and accepts new ones.
+
+### Autosave (L-7)
+
+Nothing typed should be lost, so every edit goes through one save queue per trade.
+
+- Debounce text (about 1 second); save numbers on blur or Enter, and chart edits on release.
+- Send one request at a time, because each save raises `version`. Merge edits made while one is in flight.
+- Show Saving, Saved or Failed. Retry network errors.
+- Keep an unsent draft in `localStorage` until the server confirms it; clear drafts on logout.
+- On a 409 conflict, show both versions and let you choose.
+- Warn before leaving with unsaved changes.
+- After a save, replace the cached trade and refresh list, summary and calendar data.
+
+### Notes editor (T-7)
+
+- [Tiptap](https://tiptap.dev/blog/release-notes/introducing-bidirectional-markdown-support-in-tiptap) with its official `@tiptap/markdown` extension, matching the backend's `notes_md`. Enable only headings, lists, bold, italic, links and images.
+- On paste: show a placeholder, upload to `POST /trades/{id}/images`, then insert `/api/v1/images/{id}`. Never store base64 or temporary R2 URLs.
+- Check the 10 MB limit and file type before upload.
+- Click an image to enlarge it in a Dialog.
+- Disable raw HTML and allow only `http`, `https` and `mailto` links.
+- Add a test that saving and reloading Markdown changes nothing.
+
+### Connections and import
+
+- Build the credential form from `GET /exchanges` field definitions (C-1), so a new exchange needs no screen change (C-5).
+- Secret inputs are cleared after submit and never cached or stored.
+- Offer Test before saving and Replace key (C-3), rename (C-2), and Sync now once API sync is on (I-1).
+- Delete uses an Alert Dialog with an unchecked "also erase trades" box (C-4).
+- Import: drop one or more CSVs, upload each, review the preview counts and warnings, then commit or discard (I-8, I-9).
+
+### Look and states
+
+- Define theme tokens for win, loss, break-even, long and short. Always show a word or sign as well.
+- Use tabular numbers and right-align numeric columns.
+- Every data view has loading, empty and error states. Blank values show a dash, never zero.
+- Desktop first; support widths from about 1280px.
+
+## Data, time and numbers
+
+```mermaid
+flowchart LR
+  UI[Pages and chart] --> Q[TanStack Query cache]
+  UI --> S[Save queue]
+  S --> C[Generated API client]
+  Q --> C
+  C -->|/api/v1, same origin, cookie| R[Vercel rewrite]
+  R --> B[FastAPI]
+```
+
+- **Client.** Generate with `@hey-api/openapi-ts`, including its [TanStack Query plugin](https://heyapi.dev/openapi-ts/plugins/tanstack-query). Pin the exact version.
+- **State.** Server data lives in the query cache, filters in the URL, and the rest in component state. No global store.
+- **Forms.** React Hook Form with Zod for login, connections and journal numbers.
+- **Decimals (N-2).** Keep API strings. Format with `Intl.NumberFormat`; use `decimal.js` for the few browser sums. Convert to numbers only to draw the chart. Trade math stays on the server, apart from the RR drag preview.
+- **Time (N-1).** One `lib/time.ts` formats everything in `America/New_York`, labelled ET, using `date-fns` and `@date-fns/tz`. Never rely on the computer's own time zone.
+
+## Security and hosting
+
+- A route guard calls `GET /auth/session`. Any 401 sends you to login and returns you afterwards, keeping drafts.
+- The session cookie is HttpOnly; the app stores no password, token or exchange secret (A-2, A-4). No secret goes into a `VITE_` variable.
+- `vercel.json` needs the `/api` rewrite first, then the single-page fallback.
+- Set a Content Security Policy. `img-src` must allow the R2 host, because image requests redirect there.
+- Send `Cache-Control: no-store` on API responses so the Vercel CDN keeps no private data.
+- Vercel [times out proxied requests at 120 seconds](https://vercel.com/docs/limits). Test a 10 MB image upload through the rewrite in phase F0; I did not confirm a body size limit.
+- Preview deployments would call the production API and fail the backend's `Origin` check. Proposed: previews are for layout only.
+- Local development uses the Vite proxy. The backend must accept the local origin in development.
+
+## Libraries and tooling
+
+Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`.
+
+|Area|Package|Version|
+|---|---|---|
+|Core|`react`|19.3.1|
+|Build|`vite`|8.4.0|
+|Types|`typescript`|6.0.x (see below)|
+|Styling|`tailwindcss`|4.3.5|
+|Components|`shadcn` (CLI), `@base-ui/react`|4.23.1, 1.9.0|
+|Routing|`@tanstack/react-router`|1.170.46|
+|Server data|`@tanstack/react-query`|5.108.4|
+|Tables|`@tanstack/react-table`|9.3.1|
+|Calendar|`@daypicker/react` or `react-day-picker`|10.x|
+|Chart|`klinecharts`|10.1.1|
+|Editor|`@tiptap/react`, `@tiptap/markdown`|3.35.1|
+|Forms|`react-hook-form`, `zod`|7.92.0, 4.6.7|
+|Numbers and dates|`decimal.js`, `date-fns`, `@date-fns/tz`|10.6.0, 4.4.0, 1.5.0|
+|API client|`@hey-api/openapi-ts`|0.99.0|
+|Format and lint|`@biomejs/biome`|2.6.9|
+|Tests|`vitest`, `msw`, `@playwright/test`, Testing Library|5.1.2, 3.0.8, 1.65.1|
+
+- **TypeScript.** 7.0 is out but [ships no programmatic API](https://blog.openreplay.com/upgrade-typescript-7/) until 7.1. The client generator depends on `typescript` as a library, so start on 6.0 and move later.
+- **Formatting and lint (closes the backend plan's open item).** Biome does both with one config. Turn on its React hooks rules and Tailwind class sorting (check that rule's maturity). Choose ESLint with Prettier instead if you want the wider plugin set.
+- **Scripts.** `generate`, `dev`, `build`, `format`, `lint`, `typecheck`, `test`, `e2e`.
+- **CI.** Frozen install, generate client, `biome ci`, `tsc --noEmit`, Vitest, build, then Playwright against mocked APIs.
+
+### Folder layout
+
+```text
+frontend/
+  openapi.json
+  vercel.json
+  src/
+    client/        generated, not committed
+    routes/
+    features/      auth/ connections/ trades/ calendar/ chart/ journal/
+    components/    ui/ (shadcn), shared pieces
+    lib/           time, money, query setup
+    test/          mocks, fixtures
+  e2e/
+```
+
+## Backend changes the front end needs
+
+|Endpoint|Change|
+|---|---|
+|`GET /trades/{id}/candles`|Use Coinbase; accept `from` and `to`; split requests, trim extras and build 4h; return source, product, market type and available intervals, or a clear "unsupported instrument" result|
+|Instruments|Store an explicit Coinbase product mapping|
+|`PATCH /trades/{id}/journal`|Return the full recalculated trade and new `version`|
+|`GET /trades/{id}`|Include price precision (with a fallback when unknown), value sources, provisional flag, review flags, close reason, and the TP derived from Expected RR|
+|`GET /calendar`|Per day: net PnL, R, trade count, wins, losses, break-evens, count missing R|
+|`GET /exchanges`|Field type, label, secret flag and required flag for each credential|
+|Images|`GET /images/{id}` must work as an image source with the session cookie|
+
+## Implementation plan
+
+F1 to F2 can start now with mocks. Later phases need the matching backend phase.
+
+|Phase|Delivers|Done when|Needs backend|
+|---|---|---|---|
+|F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel; a 10 MB upload passes the rewrite|Phase 0|
+|F1. Chart spike|Prototype and library decision|The 9 spike checks pass|None|
+|F2. Connections and import|CRUD, CSV preview and commit, sync log, banner|Your sample imports from the browser|1, 2|
+|F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
+|F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests|4|
+|F5. Chart|Candles, fills, timeframes, drawings, RR sync|A drag updates the journal and survives reload|4|
+|F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
+|F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
+
+### Tests that matter most
+
+- Save queue: rapid edits, failure and retry, 409, leaving the page.
+- Time: ET grouping and display on a computer set to another zone, across daylight saving changes.
+- Numbers: no precision loss from API string to screen and back.
+- RR: long and short, rounding, override rules, reset to automatic.
+- Calendar: Shift-click and drag across months, combined totals.
+- End to end: login, import, open trade, edit, drag RR, reload.
+
+### Risks
+
+|Risk|Response|
+|---|---|
+|Chart library falls short|Spike first; keep it behind the wrapper|
+|Coinbase lacks an asset or has gaps|Say so on the chart; the page works without candles|
+|Spot and perpetual prices differ|Label the source and market type|
+|Markdown loses formatting|Limit editor features; round-trip tests|
+|Fast-moving libraries (Table v9, DayPicker v10, Base UI)|Pin versions; prefer current docs|
+|Autosave conflicts between chart and form|One save queue|
+
+## Open questions
+
+|#|Question|Proposed answer|
+|---|---|---|
+|1|Which chart library?|Spike KLineChart first. Prefer Lightweight Charts if brand maturity matters more than extra code|
+|2|Candle source|**Decided:** Coinbase for crypto. No second source in v1; TradFi and other unsupported instruments show no chart|
+|3|Which timeframes do you use? How far back must 1m work?|1m, 5m, 15m, 1h, 4h, 1D|
+|4|Should an RR drag save at once, or wait for a Save button?|Save on release, with Undo|
+|5|After a drag, what happens to overridden Expected RR or R?|Clear Expected RR; keep R and mark it|
+|6|May the chart move a stop to the profit side (for example, a trailed stop)?|No; the journal holds the initial stop used for R|
+|7|Which drawing tools must v1 have beyond the three? Do you need a measure tool or indicators such as EMA or VWAP?|Three tools, no indicators|
+|8|Notes: formatted editor, or Markdown with a preview?|Formatted editor|
+|9|Dark mode, light mode or both?|Both, dark by default. K-2's "white" becomes the plain background|
+|10|Calendar: week start, weekends, weekly totals? How many months at once?|Sunday start, show weekends, no weekly totals, up to 12 months|
+|11|What screen sizes do you use?|1280px and wider|
+|12|Biome, or ESLint with Prettier?|Biome|

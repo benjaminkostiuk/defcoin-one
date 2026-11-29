@@ -1,0 +1,165 @@
+# CLAUDE.md
+
+## Overview
+
+DefCoin One is a private, single-user trade journal. It imports exchange data, rebuilds trades from fills, and shows them as a list, a calendar and a detail page (chart and journal). The goal is to replace manual trade entry.
+
+## Source docs
+
+| File | Covers |
+|---|---|
+| `docs/requirements.md` | Behavior and requirement IDs (C-, I-, S-, O-, L-, T-, K-, A-, N-, R-) |
+| `docs/backend-plan.md` | Schema (DDL), API endpoints, security, phases |
+| `docs/frontend-plan.md` | Pages, chart, autosave, library versions, open questions |
+
+Read the relevant doc before building a feature. If docs conflict with each other or with this file, ask. Cite requirement IDs in commits and tests where useful.
+
+## Scope
+
+**Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
+
+**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding count as zero (`assume_zero_costs`).
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3, httpx, boto3, `cryptography`, uv |
+| Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
+| Frontend libs (proposed) | TanStack Router, Query and Table v9; React Hook Form + Zod; Tiptap (Markdown); React DayPicker v10; `decimal.js`; `date-fns` + `@date-fns/tz` |
+| Chart (proposed) | KLineChart v10, pending spike; fallback Lightweight Charts |
+| Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
+| API client | `@hey-api/openapi-ts`, generated from OpenAPI |
+| Tests | pytest; Vitest, Testing Library, MSW, Playwright |
+
+Prefer current docs for Table v9, DayPicker v10 and Base UI; older examples are often wrong. Pin versions in lockfiles (generator pinned exactly). Ask before adding a dependency.
+
+## Hosting
+
+| Piece | Service |
+|---|---|
+| Frontend | Vercel Hobby (static SPA; `/api` rewrite to backend, then SPA fallback) |
+| Backend + sync | DigitalOcean App Platform, one 512 MiB instance, NYC |
+| Database | PlanetScale Postgres, us-east-1. App: PgBouncer `:6432`, server-side prepared statements off. Migrations: direct `:5432` |
+| Images, backups | Cloudflare R2 (private, separate buckets) |
+| CI/CD | GitHub Actions |
+
+No queue, worker service or local disk storage. The sync scheduler runs inside the backend process.
+
+## Layout
+
+```text
+backend/
+  app/
+    api/          routers, request/response schemas
+    core/         settings, auth, crypto, logging
+    db/           SQLAlchemy models, session
+    exchanges/    base.py, variational/, hyperliquid/, kraken_spot/
+    ingest/       normalize, upsert, sync runner, scheduler
+    trades/       builder, calculations, estimates
+    storage/      R2 client
+  migrations/
+  tests/fixtures/
+  Dockerfile
+  pyproject.toml
+frontend/
+  openapi.json    API contract (committed)
+  vercel.json
+  src/
+    client/       generated (never edit or commit)
+    routes/
+    features/     auth, connections, trades, calendar, chart, journal
+    components/   ui/ (shadcn), shared
+    lib/          time, money, query setup
+    test/
+  e2e/
+docs/
+.github/workflows/
+.do/app.yaml
+```
+
+## Commands
+
+Update this section as scaffolding lands.
+
+```bash
+# backend/
+uv sync --locked
+uv run ruff format && uv run ruff check --fix
+uv run mypy
+uv run pytest                                 # needs Postgres
+uv run alembic upgrade head
+uv run python -m app.cli export-openapi       # after any API change
+
+# frontend/  (pnpm scripts)
+pnpm <script>    # generate, dev, build, format, lint, typecheck, test, e2e
+```
+
+## Invariants (do not break)
+
+**Data**
+- Money and quantities: `Decimal` in Python, `numeric(38,18)` in Postgres, strings in JSON. Never floats. Frontend converts to number only to draw the chart.
+- Store UTC (`timestamptz`); reject input without a zone. Display and group days in `America/New_York`, labelled ET. Never use the machine's time zone. Calendar days are `YYYY-MM-DD` strings; don't parse them with `new Date()`.
+- Missing values are blank (`NULL`, shown as a dash), never zero. The only exception is `assume_zero_costs`.
+- Imports are idempotent: upsert on `(connection_id, external_id)`. Raw records are append-only.
+- Import and sync never write `trade_journal` or `images`. Rebuilds keep trade IDs, notes and overrides.
+
+**Trade engine**
+- A trade is flat-to-flat, per connection and exact instrument. Positions are one-way.
+- Order fills by execution time, sequence, external ID.
+- A flipping fill is split by quantity (fee too); shares sum to the original.
+- SL/TP priority: manual, exchange, estimate. Show the source.
+- Calculation rules live in `docs/requirements.md`; don't improvise them. Trade math is server-side (except the RR drag preview).
+
+**Architecture**
+- Exchange adapters are pure (parse/fetch only); shared code does all DB writes. A new exchange must not change trade tables or screens.
+- The frontend calls the API only through the generated client, on relative `/api/v1` paths. No hand-written API types.
+- API changes are additive (frontend and backend deploy separately).
+- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store.
+- Server handles sort, filter, paging and totals.
+- Chart library code stays in `features/chart/` behind our `TradeChart` interface.
+- All journal edits (form and chart) go through one save queue per trade, with `version` checks (409 on stale).
+
+**Security**
+- Every route requires a session or script key, except login and health check. Check `Origin` on writes.
+- Exchange secrets: AES-256-GCM, row-bound AAD, key only in backend env. Never return, log or echo them. Request models use `SecretStr`.
+- Read-only exchange keys only. Exchange hosts are fixed in code.
+- No secrets in the repo, in `VITE_` variables or in browser storage.
+- Sanitize Markdown; no raw HTML. Validate image type by content; reject SVG; 10 MB limit.
+- Disable `/docs` and `/openapi.json` in production.
+
+## Code style
+
+**Python**
+- Ruff (line length 100; rules `E,F,I,B,UP,S`) and mypy strict with the Pydantic plugin.
+- SQLAlchemy models use `Mapped[...]`. Every route declares a response model, tag and the shared error shape `{ "error": { "code", "message", "fields" } }`.
+- Schema changes only through Alembic migrations.
+
+**TypeScript**
+- Biome for format and lint (proposed), `tsc --noEmit` for types.
+- Format time only via `lib/time.ts`.
+- Keep edits to `components/ui/` minimal.
+
+**UI**
+- Desktop first (1280px+). Every data view has loading, empty and error states.
+- Color is never the only cue: add a word or sign. Use theme tokens for win, loss, break-even, long, short.
+- Tabular, right-aligned numbers.
+
+## Testing
+
+Add tests with the feature. Priorities:
+- Builder: scaling, flips, liquidation, settlement, mid-position history, equal timestamps, late fills.
+- Idempotency and journal survival across rebuilds.
+- Security: wrong key, swapped ciphertext, log capture, unauthenticated routes.
+- ET grouping across DST; decimal precision end to end; save queue failures.
+- **Golden fixture:** sample Variational CSV gives 28 fills and 12 closed trades, net PnL −$26.2045; re-import adds 0.
+
+## Working agreement
+
+- Work one phase at a time.
+- Ask questions if unsure. Confirm with me before implementing.
+- Items marked proposed or listed under open questions need confirmation before you depend on them. Once confirmed, update the relevant doc.
+- Don't build later-phase or out-of-scope features early.
+- Run format, lint, type checks and tests before calling work done. Say what you couldn't verify.
+- When a decision changes, update this file and the relevant doc.
+- Don't re-invent the wheel: use the agreed libraries and patterns. If you want to change them, ask first.

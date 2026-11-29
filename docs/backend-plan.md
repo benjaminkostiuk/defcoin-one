@@ -1,0 +1,657 @@
+## Overview
+
+Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covers Variational CSV import; Variational, Hyperliquid and Kraken API sync plug in later as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01.
+
+
+| Decision            | Choice                                                                                                     |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Atomic trade record | Fills, with cash events added later for API exchanges; Variational v1 uses fills only                      |
+| Trades              | Derived from fills and rebuildable; your journal fields are stored separately                              |
+| Provenance          | Every source record is kept raw, tagged with method and import run                                         |
+| Credentials         | AES-256-GCM in Postgres, key held only in the backend environment, never returned by the API               |
+| Browser to API      | Same origin through a Vercel rewrite, with an HttpOnly session cookie                                      |
+| Background work     | Runs inside the single backend container; no queue or second service                                       |
+| Database access     | Public TLS endpoint with verified TLS, a long random password and a least-privilege role; no IP rule in v1 |
+
+## Architecture
+
+![[Pasted image 20261128152734.png]]
+
+| Piece            | Choice                                              | Notes                                                                                                                                                           |
+| ---------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Front end        | Vercel Hobby, React, shadcn/ui, $0                  | Hobby is [limited to non-commercial personal use](https://vercel.com/docs/platform/fair-use-policy). Proxied requests time out, so syncs run in the background. |
+| Backend and sync | DigitalOcean App Platform, one instance, NYC region | [512 MiB at $5/month](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md). Disk is not used for storage.                         |
+| Database         | PlanetScale Postgres single node, AWS us-east-1, $5 | Automatic [backups every 12 hours, kept 2 days](https://planetscale.com/docs/postgres/backups.md) by default.                                                   |
+| Images           | Cloudflare R2, $0                                   | [10 GB-month free](https://developers.cloudflare.com/r2/pricing/index.md).                                                                                      |
+
+**Backend stack:** Python, FastAPI, uv, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3, httpx, boto3 for R2. The app connects through PgBouncer on [port 6432](https://planetscale.com/docs/postgres/connecting.md) with server-side prepared statements off. Migrations connect directly on port 5432.
+
+**Sync scheduling:** an in-process loop starts due syncs every 5 minutes, so it runs with no browser open (R-1). A unique database index allows one running sync per connection (I-4). A run with a stale heartbeat is marked failed after a restart.
+
+### Repository layout
+
+```text
+backend/
+  app/
+    api/          routers, request and response schemas
+    core/         settings, auth, crypto, logging
+    db/           SQLAlchemy models, session
+    exchanges/    base.py, variational/, hyperliquid/, kraken_spot/
+    ingest/       normalize, upsert, sync runner, scheduler
+    trades/       builder, calculations, estimates
+    storage/      R2 client
+  migrations/
+  tests/fixtures/
+  Dockerfile
+  pyproject.toml
+frontend/
+  openapi.json   API contract, exported by the backend
+  src/client/    generated TypeScript client, not committed
+.github/workflows/
+.do/app.yaml
+```
+
+## Connections
+
+A connection is one account on one exchange, and each exchange is a code adapter that returns the same normalized records (C-5). Adding an exchange adds an adapter and a registry entry, with no change to trade tables or screens.
+
+|               | Variational                            | Hyperliquid              | Kraken Spot                              |
+| ------------- | -------------------------------------- | ------------------------ | ---------------------------------------- |
+| v1 method     | Trades CSV only                        | Later, API               | Later, API                               |
+| Secret fields | None for CSV. API: Ed25519 signing key | None                     | API secret                               |
+| Other fields  | API key (public)                       | Wallet address           | API key (public)                         |
+| Fill ID       | CSV `id`, API `trade_id`               | `tid`                    | `txid`                                   |
+| Fee           | Assumed zero in v1                     | On each fill             | On each fill, in quote currency          |
+| Funding       | Assumed zero in v1                     | `userFunding`            | None (spot)                              |
+| History limit | CSV: 365 days, 10,000 rows             | 10,000 most recent fills | Not documented; up to 100 fills per page |
+
+### Adapter contract
+
+```python
+class ExchangeAdapter(Protocol):
+    key: str                          # "variational"
+    config_model: type[BaseModel]     # non-secret fields
+    secret_model: type[BaseModel]     # SecretStr fields
+    capabilities: Capabilities        # csv, api, funding, orders, positions
+
+    def parse_csv(self, file: CsvFile) -> NormalizedBatch: ...
+    def test(self, config, secrets) -> TestResult: ...
+    def fetch(self, config, secrets, cursors) -> Iterator[Page]: ...
+```
+
+`NormalizedBatch` holds instruments, fills, cash events, later orders and positions, and the raw payload of each. `Page` is a batch plus the next cursor. Shared code does all database writes, so adapters stay pure and easy to test with saved fixtures.
+
+### Exchange notes
+
+- **Variational API.** The [API is in early access on testnet](https://docs.variational.io/api-documentation/overview.md), with mainnet listed as coming soon. [Requests are signed with Ed25519](https://docs.variational.io/api-documentation/authentication.md) and need a clock within 5 seconds. The [fills endpoint](https://docs.variational.io/api-specification/fills.md) needs only `read` scope.
+- **Hyperliquid.** The [info endpoint](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) needs no key, only the master or sub-account address (not an agent wallet). Because older fills drop off, connect it early and let sync keep history. Request unaggregated fills and de-duplicate across pages. [Funding](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) has no ID, so build one from time, coin and hash.
+- **Kraken Spot.** [Trade history](https://docs.kraken.com/api-reference/account-data/get-trades-history) returns fills with price, volume, fee and order ID, paged by cursor, up to 100 per page. There is no funding, so the adapter reports `funding: false`. Requests are [signed with HMAC-SHA512](https://docs.kraken.com/exchange/guides/rest/authentication.md) and an always-increasing nonce. A buy opens or adds to a position and a sell reduces it; a sell with no known holding flags the history for review. Import USD-quoted pairs only, since non-USD accounting is out of scope. Fees are listed in quote currency but [may be deducted in the base coin](https://support.kraken.com/in/articles/360001184886-How-to-interpret-Trades-history-fields), which can leave a small remainder. Before building, choose between reading ledger entries (an extra key permission) and a per-instrument dust tolerance.
+
+## Trade data model
+
+Store **fills** as the universal trade record, with **cash events** beside them. All three exchanges expose fills, the Variational export is already fill-level, and orders can't be rebuilt from it. Variational v1 uses no cash events.
+
+| Layer             | Holds                                                       | Rule                                         |
+| ----------------- | ----------------------------------------------------------- | -------------------------------------------- |
+| Raw record        | The exchange's row or JSON, unchanged                       | Append-only, one per distinct source version |
+| Fill              | One execution: instrument, side, quantity, price, fee, time | One per exchange fill ID per connection      |
+| Cash event        | Funding, realized PnL, fee                                  | Signed amount in its settlement asset        |
+| Order (API phase) | Stops, targets and order links                              | Optional; trades never depend on it          |
+| Trade             | One flat-to-flat position cycle                             | Derived; rebuilt when fills change           |
+| Journal           | Your text, overrides and images                             | Never written by import or sync              |
+
+### Variational trade export mapping
+
+Your sample has 28 fills on 2 instruments (26 BTC, 2 ANT) from Nov 23 to Nov 27, 2026 UTC. All are confirmed trades.
+
+| CSV column                       | Stored as                   | Handling                                                       |
+| -------------------------------- | --------------------------- | -------------------------------------------------------------- |
+| `id`                             | `fills.external_id`         | De-duplication key                                             |
+| `created_at`                     | `executed_at`               | Sample values are UTC (`Z`); reject values without a zone      |
+| `side`                           | `side`                      | `buy` or `sell`                                                |
+| `instrument_type` + `underlying` | `instruments.native_key`    | For example `perpetual_future:BTC`                             |
+| `price`, `qty`                   | `price`, `quantity`         | Parsed as exact decimals, never floats                         |
+| `trade_type`                     | `kind`                      | trade, liquidation, or settlement                              |
+| `status`                         | filter                      | Failed rows are kept raw, counted as skipped, and make no fill |
+| `liquidation_trigger_price`      | `liquidation_trigger_price` | Empty becomes NULL                                             |
+| not present                      | `fee`, `external_order_id`  | Stored as NULL; v1 calculations treat the fee as zero          |
+
+Your file includes `perpetual_rwa_future`, although the [export documentation](https://docs.variational.io/technical-documentation/trade-and-transfer-history.md) says the type is always a perpetual future. So contract type is stored as open text, and an unknown value imports with a warning.
+
+### Rebuild check on your sample
+
+The flat-to-flat rule turns the 28 fills into 12 closed trades with no open remainder and no flips. Gross PnL totals −$26.2045, with 2 positive and 10 negative trades and with zero fees and funding, net PnL is the same. This becomes the first test fixture.
+
+### Rules the importer and builder follow
+
+- **Idempotency.** Upsert on connection and external ID. If a newer source changes a value, update the fill, keep both raw records and rebuild that instrument.
+- **CSV to API (I-11).** The CSV `id` and API `trade_id` look like the same identifier, but this is unverified. Check on testnet. The fallback matches instrument, side, quantity, price and time within 2 seconds, and only when exactly one candidate exists.
+- **Instrument names.** The API names markets by `symbol`. An alias table maps those to existing instruments.
+- **Ordering.** Sort by execution time, then sequence, then external ID.
+- **Flips.** `trade_fills` links fills to trades by quantity, on every exchange. When a fill exceeds the open position, the matching part closes that trade and the excess opens a new one in the opposite direction. Any fee is split by quantity, each trade's prices and PnL use only its share, and the shares always add up to the original fill.
+- **Stable journals.** A rebuild matches new trades to old ones by shared fills and their open or close role (a split fill belongs to two trades) and keeps the trade ID. If two merge, their notes are joined and the trade is flagged.
+- **Funding.** API exchanges only, later. Each funding event is attached to the trade open on that instrument at that time. Unassigned events are listed for review.
+- **Variational PnL.** For a closed trade, gross PnL is total sell value minus total buy value, from fills alone. An `assume_zero_costs` connection setting counts fees and funding as zero, so net PnL equals gross PnL and is not marked provisional. It can differ from Variational's balance by any real funding or fees; you can override net PnL on a trade.
+
+## Database schema
+
+Sixteen tables cover v1 and API fills. The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 28 fills.
+
+| Group       | Table                               | Purpose                                            |
+| ----------- | ----------------------------------- | -------------------------------------------------- |
+| Connections | `connections`                       | Exchange, nickname, non-secret config, soft delete |
+| Connections | `connection_credentials`            | Encrypted secrets, one row per connection          |
+| Reference   | `instruments`, `instrument_aliases` | Markets and their other names                      |
+| Ingestion   | `sync_runs`                         | Sync log and import previews (I-6)                 |
+| Ingestion   | `import_files`, `sync_cursors`      | Uploaded CSVs and API resume points                |
+| Ingestion   | `raw_records`                       | Unchanged source data (I-7)                        |
+| Records     | `fills`, `cash_events`              | Normalized exchange activity                       |
+| Trades      | `trades`, `trade_fills`             | Derived position cycles and fill allocations       |
+| Journal     | `trade_journal`, `images`           | Your text, overrides and screenshots               |
+| Auth        | `sessions`, `login_attempts`        | Login state and rate limiting                      |
+
+**Conventions:** money and quantities are `numeric(38,18)` (N-2), times are `timestamptz` in UTC (N-1), and ET is applied in queries. `orders` and `open_positions` tables arrive with API sync.
+
+**Effective values:** a `trade_view` returns your journal override when present, else the computed value. Stop loss and take profit resolve as manual, then exchange, then estimate (S-1), with a source label. Return percentages, R, expected RR and outcome are calculated there or in one shared service function, so lists sort on what you see.
+
+**Deletes:** removing a connection sets `deleted_at` and deletes its credential row. Erasing trades is an explicit, ordered delete in one transaction, journals first.
+
+```sql
+CREATE TYPE side AS ENUM ('buy','sell');
+CREATE TYPE fill_kind AS ENUM ('trade','liquidation','settlement');
+CREATE TYPE ingest_method AS ENUM ('csv','auto','manual');
+
+CREATE TABLE connections (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exchange      text NOT NULL,   -- 'variational' | 'hyperliquid' | 'kraken_spot'
+  nickname      text NOT NULL,
+  config        jsonb NOT NULL DEFAULT '{}',  -- non-secret, e.g. wallet address
+  sync_enabled  boolean NOT NULL DEFAULT false,
+  last_success_at timestamptz,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  deleted_at    timestamptz
+);
+CREATE UNIQUE INDEX connections_nickname_live ON connections (lower(nickname))
+  WHERE deleted_at IS NULL;
+
+CREATE TABLE connection_credentials (
+  connection_id uuid PRIMARY KEY REFERENCES connections ON DELETE CASCADE,
+  ciphertext    bytea NOT NULL,  -- AES-256-GCM of the JSON secret fields, tag appended
+  nonce         bytea NOT NULL CHECK (octet_length(nonce) = 12),
+  key_version   smallint NOT NULL,
+  hint          text,            -- last 4 chars of the public key only
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE instruments (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  exchange      text NOT NULL,
+  native_key    text NOT NULL,   -- 'perpetual_future:BTC', 'BTC', 'XXBTZUSD'
+  contract_type text NOT NULL,   -- open text: exchanges add new types
+  base_asset    text NOT NULL,
+  settle_asset  text NOT NULL DEFAULT 'USD',
+  price_decimals smallint,
+  UNIQUE (exchange, native_key)
+);
+CREATE TABLE instrument_aliases (
+  exchange      text NOT NULL,
+  alias         text NOT NULL,
+  instrument_id uuid NOT NULL REFERENCES instruments,
+  PRIMARY KEY (exchange, alias)
+);
+
+CREATE TABLE sync_runs (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
+  method        ingest_method NOT NULL,
+  status        text NOT NULL
+                CHECK (status IN ('previewed','running','succeeded','failed')),
+  started_at    timestamptz NOT NULL DEFAULT now(),
+  heartbeat_at  timestamptz,
+  finished_at   timestamptz,
+  added         integer NOT NULL DEFAULT 0,
+  updated       integer NOT NULL DEFAULT 0,
+  skipped       integer NOT NULL DEFAULT 0,
+  errors        jsonb NOT NULL DEFAULT '[]'
+);
+CREATE UNIQUE INDEX sync_runs_one_running ON sync_runs (connection_id)
+  WHERE status = 'running';
+CREATE INDEX sync_runs_recent ON sync_runs (connection_id, started_at DESC);
+
+CREATE TABLE import_files (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  sync_run_id   uuid NOT NULL REFERENCES sync_runs ON DELETE CASCADE,
+  filename      text NOT NULL,
+  file_kind     text NOT NULL,   -- 'trades' | 'transfers'
+  sha256        bytea NOT NULL,
+  content       bytea NOT NULL
+);
+
+CREATE TABLE sync_cursors (
+  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
+  stream        text NOT NULL,   -- 'fills' | 'funding' | 'orders'
+  cursor        jsonb NOT NULL,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (connection_id, stream)
+);
+
+CREATE TABLE raw_records (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
+  sync_run_id   uuid NOT NULL REFERENCES sync_runs ON DELETE CASCADE,
+  record_type   text NOT NULL,   -- 'fill' | 'cash_event' | 'order'
+  method        ingest_method NOT NULL,
+  external_id   text NOT NULL,
+  payload       jsonb NOT NULL,
+  payload_hash  bytea NOT NULL,
+  imported_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (connection_id, record_type, external_id, method, payload_hash)
+);
+
+CREATE TABLE fills (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
+  instrument_id uuid NOT NULL REFERENCES instruments,
+  external_id   text NOT NULL,
+  external_order_id text,
+  side          side NOT NULL,
+  quantity      numeric(38,18) NOT NULL CHECK (quantity > 0),
+  price         numeric(38,18) NOT NULL CHECK (price >= 0),
+  fee           numeric(38,18),  -- positive = paid; NULL = unknown
+  fee_asset     text,
+  kind          fill_kind NOT NULL DEFAULT 'trade',
+  liquidity     text CHECK (liquidity IN ('maker','taker')),
+  executed_at   timestamptz NOT NULL,
+  sequence      bigint,          -- tie-break within one timestamp
+  reported_realized_pnl numeric(38,18),
+  reported_position_before numeric(38,18),
+  liquidation_trigger_price numeric(38,18),
+  source        ingest_method NOT NULL,  -- source of the current values
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (connection_id, external_id)
+);
+CREATE INDEX fills_build_order
+  ON fills (connection_id, instrument_id, executed_at, sequence, external_id);
+
+CREATE TABLE trades (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
+  instrument_id uuid NOT NULL REFERENCES instruments,
+  direction     text NOT NULL CHECK (direction IN ('long','short')),
+  status        text NOT NULL CHECK (status IN ('open','closed')),
+  close_reason  fill_kind,
+  opened_at     timestamptz NOT NULL,
+  closed_at     timestamptz,
+  max_size      numeric(38,18) NOT NULL,
+  open_price    numeric(38,18) NOT NULL,
+  close_price   numeric(38,18),
+  open_value    numeric(38,18) NOT NULL,
+  gross_pnl     numeric(38,18),
+  fees          numeric(38,18),
+  funding       numeric(38,18),
+  net_pnl       numeric(38,18),
+  pnl_provisional boolean NOT NULL DEFAULT true,
+  exchange_stop_loss    numeric(38,18),
+  exchange_take_profit  numeric(38,18),
+  estimated_stop_loss   numeric(38,18),
+  estimated_take_profit numeric(38,18),
+  margin_used    numeric(38,18),
+  equity_at_open numeric(38,18),
+  review_flags   text[] NOT NULL DEFAULT '{}',
+  recalculated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX trades_closed ON trades (closed_at DESC) WHERE status = 'closed';
+CREATE INDEX trades_series ON trades (connection_id, instrument_id, opened_at);
+CREATE UNIQUE INDEX trades_one_open ON trades (connection_id, instrument_id)
+  WHERE status = 'open';
+
+CREATE TABLE trade_fills (
+  trade_id      uuid NOT NULL REFERENCES trades ON DELETE CASCADE,
+  fill_id       uuid NOT NULL REFERENCES fills ON DELETE CASCADE,
+  role          text NOT NULL CHECK (role IN ('open','close')),
+  quantity      numeric(38,18) NOT NULL CHECK (quantity > 0),
+  fee           numeric(38,18),
+  PRIMARY KEY (trade_id, fill_id)
+);
+CREATE INDEX trade_fills_fill ON trade_fills (fill_id);
+
+CREATE TABLE trade_journal (
+  trade_id      uuid PRIMARY KEY REFERENCES trades,  -- no cascade on purpose
+  strategy      text,
+  mistakes      text,
+  went_well     text,
+  notes_md      text,
+  open_price    numeric(38,18),  -- numeric columns below are your overrides
+  close_price   numeric(38,18),
+  stop_loss     numeric(38,18),
+  take_profit   numeric(38,18),
+  net_pnl       numeric(38,18),
+  pnl_pct       numeric(38,18),
+  return_on_margin_pct numeric(38,18),
+  return_on_equity_pct numeric(38,18),
+  r_multiple    numeric(38,18),
+  expected_rr   numeric(38,18),
+  force_breakeven boolean NOT NULL DEFAULT false,
+  version       integer NOT NULL DEFAULT 1,
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE cash_events (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
+  instrument_id uuid REFERENCES instruments,
+  external_id   text NOT NULL,
+  kind          text NOT NULL CHECK (kind IN
+                ('funding','realized_pnl','fee')),
+  amount        numeric(38,18) NOT NULL,  -- signed: negative = paid out
+  asset         text NOT NULL,
+  funding_rate  numeric(38,18),
+  occurred_at   timestamptz NOT NULL,
+  trade_id      uuid REFERENCES trades ON DELETE SET NULL,
+  source        ingest_method NOT NULL,
+  UNIQUE (connection_id, kind, external_id)
+);
+CREATE INDEX cash_events_assign
+  ON cash_events (connection_id, instrument_id, occurred_at);
+CREATE INDEX cash_events_trade ON cash_events (trade_id);
+
+CREATE TABLE images (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  trade_id      uuid REFERENCES trades ON DELETE SET NULL,
+  object_key    text NOT NULL UNIQUE,
+  content_type  text NOT NULL,
+  byte_size     integer NOT NULL,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sessions (
+  token_hash    bytea PRIMARY KEY,  -- SHA-256 of the cookie token
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  expires_at    timestamptz NOT NULL
+);
+CREATE TABLE login_attempts (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  ip            inet,
+  succeeded     boolean NOT NULL,
+  attempted_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX login_attempts_recent ON login_attempts (attempted_at DESC);
+```
+
+## API endpoints
+
+All routes sit under `/api/v1` and require a session cookie or script API key, except login and the health check. Decimals travel as strings, times as UTC ISO 8601, and calendar dates as ET days.
+
+### Auth and system
+
+| Method and path     | Purpose                                                 |
+| ------------------- | ------------------------------------------------------- |
+| `POST /auth/login`  | Check password, set session cookie                      |
+| `POST /auth/logout` | Delete the session                                      |
+| `GET /auth/session` | Report login state and expiry                           |
+| `GET /status`       | Last sync per connection, stale and failure flags (I-5) |
+| `GET /healthz`      | Liveness for App Platform                               |
+
+### Connections
+
+| Method and path                               | Purpose                                                                  |
+| --------------------------------------------- | ------------------------------------------------------------------------ |
+| `GET /exchanges`                              | Supported exchanges, capabilities and credential field definitions (C-1) |
+| `GET /connections`                            | List with status; no secrets                                             |
+| `POST /connections`                           | Create; credentials optional for CSV use                                 |
+| `GET /connections/{id}`                       | One connection                                                           |
+| `PATCH /connections/{id}`                     | Rename, change config, turn sync on or off                               |
+| `DELETE /connections/{id}?erase_trades=false` | Remove credentials; keep or erase trades (C-4)                           |
+| `POST /connections/test`                      | Test unsaved credentials; stores nothing (C-3)                           |
+| `PUT /connections/{id}/credentials`           | Test, then replace the key; history stays                                |
+| `DELETE /connections/{id}/credentials`        | Remove the key and stop sync                                             |
+
+### Imports and sync
+
+| Method and path                  | Purpose                                                 |
+| -------------------------------- | ------------------------------------------------------- |
+| `POST /connections/{id}/imports` | Upload one trades CSV; parse and return a preview (I-8) |
+| `POST /imports/{run_id}/commit`  | Write the previewed records and rebuild trades          |
+| `DELETE /imports/{run_id}`       | Discard a preview                                       |
+| `POST /connections/{id}/sync`    | Sync now; returns 202, or 409 if running                |
+| `GET /sync-runs`                 | Sync and import log                                     |
+| `GET /sync-runs/{id}`            | Counts and errors for one run                           |
+
+### Records and trades
+
+| Method and path                        | Purpose                                                                                |
+| -------------------------------------- | -------------------------------------------------------------------------------------- |
+| `GET /fills`                           | Filter by connection, instrument, time, unmatched                                      |
+| `GET /cash-events` (later)             | Filter by kind, trade, unassigned                                                      |
+| `GET /instruments`                     | Markets seen so far                                                                    |
+| `GET /trades`                          | Status, date range, asset, direction, strategy, connection; sort and page (L-3 to L-5) |
+| `GET /trades/summary`                  | Count, net PnL, win rate, total R for the same filters (L-6)                           |
+| `GET /trades/{id}`                     | All fields, value sources, fills, cash events, journal                                 |
+| `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |
+| `GET /strategies`                      | Earlier entries for suggestions                                                        |
+| `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R flags (K-2 to K-5)                      |
+| `GET /trades/{id}/candles?interval=5m` | Proxied public candles with source name (T-6)                                          |
+| `POST /trades/{id}/images`             | Upload a pasted image, 10 MB limit                                                     |
+| `GET /images/{id}`                     | Check login, redirect to a short-lived R2 URL (A-7)                                    |
+| `GET /export/trades.csv`               | All trades and journal fields (R-3)                                                    |
+
+### Key payloads
+
+Create a connection. Secrets go in and never come back.
+
+```json
+POST /api/v1/connections
+{
+  "exchange": "kraken_spot",
+  "nickname": "Kraken main",
+  "config": {},
+  "credentials": { "api_key": "...", "api_secret": "..." }
+}
+
+201 Created
+{
+  "id": "6f0c...",
+  "exchange": "kraken_spot",
+  "nickname": "Kraken main",
+  "config": {},
+  "has_credentials": true,
+  "credential_hint": "x9Qa",
+  "sync_enabled": false,
+  "last_success_at": null
+}
+```
+
+Preview an import. The request is multipart with one `file`.
+
+```json
+201 Created
+{
+  "run_id": "b21e...",
+  "file": { "name": "export-trades.csv", "kind": "trades", "rows": 28 },
+  "fills": { "new": 28, "unchanged": 0, "changed": 0, "skipped_failed": 0 },
+  "instruments_new": ["perpetual_future:BTC", "perpetual_rwa_future:ANT"],
+  "range": ["2026-11-23T16:56:30.473Z", "2026-11-27T15:10:30.730Z"],
+  "warnings": ["Unrecognized instrument_type: perpetual_rwa_future"],
+  "errors": []
+}
+```
+
+Save journal edits. A stale `version` returns 409, so a second tab cannot silently overwrite text.
+
+```json
+PATCH /api/v1/trades/{id}/journal
+{ "version": 3, "strategy": "Opening range", "stop_loss": "59500", "r_multiple": null }
+```
+
+Trade details. `fills` is sorted by time and feeds both the fill list and the chart markers (T-1, T-3). `quantity` is the part that belongs to this trade; `fill_quantity` is larger when a fill was split between two trades.
+
+```json
+GET /api/v1/trades/{id}
+{
+  "id": "9a1d...",
+  "...": "other trade fields, value sources, journal",
+  "fills": [
+    { "id": "c07e...", "external_id": "f39ddb03-354d-4e59-b3b7-d22960f47385",
+      "executed_at": "2026-11-27T14:55:10.764Z", "side": "buy", "role": "open",
+      "price": "59321.93", "quantity": "0.016", "fill_quantity": "0.016",
+      "fee": null, "kind": "trade" },
+    { "id": "51bb...", "external_id": "0e2454cd-9345-49c6-bac4-09d29c717625",
+      "executed_at": "2026-11-27T14:57:40.754Z", "side": "sell", "role": "close",
+      "price": "59271.53", "quantity": "0.016", "fill_quantity": "0.016",
+      "fee": null, "kind": "trade" }
+  ]
+}
+```
+
+Errors use one shape, `{ "error": { "code", "message", "fields" } }`, and never repeat submitted values.
+
+### API contract
+
+The backend's OpenAPI schema is the contract between front end and backend. FastAPI builds it from the routes and Pydantic models, and [Hey API](https://fastapi.tiangolo.com/advanced/generate-clients/) (`@hey-api/openapi-ts`) turns it into a typed TypeScript client. The front end calls the API only through that client, with no hand-written paths or request and response types.
+
+- **Export.** `python -m app.cli export-openapi` writes `frontend/openapi.json` without needing a database or secrets. Commit the file, so contract changes show up in review and Vercel builds without Python.
+- **Generate.** An npm script builds `frontend/src/client/` from that file before every dev run and build. Pin the generator to an exact version.
+- **Connect.** The client calls relative `/api/v1` paths on the same origin, so the session cookie is sent and no backend host appears in front-end code. The Vercel rewrite handles production and a dev server proxy handles local work.
+- **Schema quality.** Every route declares a response model, a tag and the shared error shape. A custom `generate_unique_id_function` keeps method names short and stable.
+- **Compatibility.** Vercel and App Platform deploy separately, so make API changes additive and remove old fields in a later release.
+- **Access.** Turn off the public `/docs` and `/openapi.json` routes in production.
+
+## Credential security
+
+Encrypt secrets in the backend with AES-256-GCM before they reach Postgres, and keep the key only in the backend's environment (A-6). A leaked database or backup then exposes no usable exchange key.
+
+### What each exchange stores
+
+| Exchange              | Encrypted            | Plain config                        | Rule                                                                     |
+| --------------------- | -------------------- | ----------------------------------- | ------------------------------------------------------------------------ |
+| Variational, CSV only | Nothing              | Nothing                             | No credential row                                                        |
+| Variational, API      | Signing key, API key | Environment (testnet or production) | Create with `read` scope                                                 |
+| Hyperliquid           | Nothing              | Wallet address                      | Never ask for a private key; reject 64-hex input                         |
+| Kraken Spot           | API secret, API key  | Nothing                             | Grant only "Query closed orders & trades"; no trade or withdrawal rights |
+
+### Encryption
+
+- Use `AESGCM` from the Python `cryptography` library with a fresh 12-byte random nonce on every write.
+- Encrypt the secret fields together as one JSON document.
+- Bind each ciphertext to its row with associated data: `connection_id|exchange|key_version`. A ciphertext copied to another row fails to decrypt.
+- Do not use `pgcrypto`, which would send the key to the database.
+
+```python
+def seal(secrets: dict, conn_id: str, exchange: str) -> Sealed:
+    ver = settings.active_key_version
+    nonce = os.urandom(12)
+    aad = f"{conn_id}|{exchange}|{ver}".encode()
+    data = json.dumps(secrets).encode()
+    return Sealed(AESGCM(settings.keys[ver]).encrypt(nonce, data, aad), nonce, ver)
+```
+
+### Key handling
+
+- `CREDENTIAL_KEYS` holds versioned 32-byte keys as an App Platform encrypted environment variable. `CREDENTIAL_ACTIVE_KEY` picks the one used for writes.
+- Keep one offline copy in your password manager, separate from database backups. If it is lost, re-enter the exchange keys; trades are unaffected.
+- To rotate: add a new version, switch the active one, run `python -m app.cli rotate-keys`, then remove the old version.
+- GitHub Actions never receives this key. Tests generate a throwaway one.
+
+### Never expose a saved secret (A-7)
+
+- Response models have no secret fields. The API returns `has_credentials` and the last 4 characters of the public key.
+- Request models use `SecretStr`. Replace FastAPI's default validation error, which echoes submitted input.
+- Never log request bodies or auth headers, and redact known field names in logs and exception reports.
+- Decrypt only inside a test or sync call; do not cache the plain text.
+- Exchange hosts are fixed in code, so no setting can redirect a signed request elsewhere.
+
+### App access
+
+| Area                | Control                                                                                                   |
+| ------------------- | --------------------------------------------------------------------------------------------------------- |
+| Password (A-1)      | Single user; Argon2id hash in `APP_PASSWORD_HASH`, set with a CLI command                                 |
+| Session (A-2)       | Random 256-bit token; only its SHA-256 is stored; cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days |
+| Cross-site requests | Check `Origin` on every write; no cross-origin access allowed                                             |
+| Login limits (A-3)  | 5 failures per IP and 20 overall per 15 minutes; the overall cap covers spoofed IPs                       |
+| Script key (A-4)    | Bearer token, hash in the environment, never sent to the front end                                        |
+| Transport (A-5)     | HTTPS to Vercel and the backend; Postgres with `sslmode=verify-full`                                      |
+| Database role       | The app role reads and writes rows only; a separate role runs migrations                                  |
+| Images              | Private bucket; R2 token limited to that bucket; check file type by content, reject SVG                   |
+| Notes               | Sanitize rendered Markdown                                                                                |
+
+**Limit of this design:** anyone who controls the running backend can decrypt the keys. Read-only exchange keys are what keep that from moving funds. Accepted for v1: the database stays publicly addressable. To close that later, add the [dedicated egress IP](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md) and an [IP restriction](https://planetscale.com/docs/postgres/connecting/ip-restrictions.md).
+
+## Implementation plan
+
+Build in nine phases, each deployable and each ending in a check you can run. Phases 0 to 6 deliver CSV-based v1; 7 and 8 add API sync.
+
+| Phase              | Delivers                                                                       | Done when                                                            |
+| ------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first migration, login        | A push to main deploys; login works through Vercel                   |
+| 1. Connections     | Exchange registry, connection CRUD, encryption, key rotation                   | Secrets are absent from every response and log in tests              |
+| 2. CSV import      | Variational trades CSV parser, preview, commit, sync log                       | Your sample gives 28 fills; a second import adds 0                   |
+| 3. Trade engine    | Builder, flips, calculations, estimates, rebuild                               | Sample gives 12 closed trades; net PnL totals −$26.2045              |
+| 4. Trade API       | List, summary, details, journal, images, calendar, CSV export                  | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) |
+| 5. Web app         | Connections, import, list, calendar, details, chart                            | You can replace manual entry for a week of trades                    |
+| 6. Hardening       | Daily backups, restore drill, stale-data banner                                | A restore into a new database branch passes checks                   |
+| 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, funding assignment | No duplicates against CSV history                                    |
+| 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           |
+
+Phase 7 depends on Variational opening its API for real accounts.
+
+### Formatting and type checks
+
+- **Ruff** formats and lints the backend. Use `ruff format` to rewrite files and `ruff check --fix` for safe lint fixes; CI runs both without changing files.
+- **mypy** type-checks the backend in strict mode with the [Pydantic plugin](https://pydantic.dev/docs/validation/latest/integrations/dev-tools/mypy/), which checks model constructor arguments. SQLAlchemy models use `Mapped[...]` annotations, so they need no plugin.
+- **Front end.** TypeScript's compiler checks types (`tsc`). Its formatter and linter are not chosen yet.
+
+Settings live in `backend/pyproject.toml`, with Ruff and mypy pinned in `uv.lock`:
+
+```toml
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # allow assert in tests
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["app", "tests"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+```
+
+### CI/CD
+
+1. On every pull request, GitHub Actions runs `uv sync --locked`, `ruff format --check`, `ruff check`, `mypy`, pytest against a Postgres service, and a Docker build.
+2. Pull requests also check the API contract: re-export the schema and fail if `frontend/openapi.json` differs, then generate the client and type-check the front end.
+3. On main, after checks pass, it triggers an App Platform deployment from the committed app spec. Turn off automatic deploy on push so failing code cannot ship.
+4. A pre-deploy job runs `alembic upgrade head` on port 5432. A failed migration stops the release.
+5. Vercel deploys the front end from the same repository.
+
+### Backups (R-2)
+
+PlanetScale's default 2-day retention is short. The backend scheduler runs a daily `pg_dump` with a read-only role, encrypts it to a public key whose private half you keep offline, and uploads it to a separate R2 bucket for 30 days. The same job copies new images there, and `GET /status` flags a missed backup. Test a restore in Phase 6 and after major schema changes.
+
+### Tests that matter most
+
+- Builder cases: scale in and out, flip, liquidation, settlement, history starting mid-position, equal timestamps, late-arriving fills.
+- Idempotency: overlapping files, changed values, then CSV followed by API data.
+- Journal safety: rebuilds that merge or split trades keep every note.
+- Security: wrong key, swapped ciphertext, log capture, unauthenticated access to every route.
+- Time: ET day grouping across the daylight saving changes.
+
+### Risks
+
+| Risk                                                  | Response                                                                                         |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Variational API stays testnet-only or changes         | CSV remains fully supported                                                                      |
+| CSV and API IDs differ                                | Fallback matching, with ambiguous cases flagged                                                  |
+| Export caps leave a gap in history                    | Flag trades whose rebuilt position does not return to flat as expected; accept overlapping files |
+| Hyperliquid drops fills past 10,000                   | Connect early; import older history another way if needed                                        |
+| Single 512 MiB instance or single-node database fails | Brief downtime is acceptable; restore from backups                                               |
+| Chart library lacks drawing or risk-reward tools      | Run a short Lightweight Charts spike at the start of Phase 5                                     |
