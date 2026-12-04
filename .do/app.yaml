@@ -1,0 +1,29 @@
+name: defcoin-one
+region: nyc
+
+services:
+  - name: api
+    github:
+      repo: benjaminkostiuk/defcoin-one
+      branch: main
+      # Deploys will be triggered by CI after checks pass, never by a push.
+      deploy_on_push: false
+    source_dir: backend
+    dockerfile_path: backend/Dockerfile
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    instance_count: 1
+    http_port: 8080
+    health_check:
+      http_path: /api/v1/healthz
+    envs:
+      - key: ENVIRONMENT
+        value: production
+        scope: RUN_TIME
+
+ingress:
+  rules:
+    - match:
+        path:
+          prefix: /
+      component:
+        name: api

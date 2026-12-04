@@ -85,6 +85,7 @@ Update this section as scaffolding lands.
 ```bash
 # backend/
 uv sync --locked
+ENVIRONMENT=development uv run uvicorn app.main:app --reload   # docs at /docs
 uv run ruff format && uv run ruff check --fix
 uv run mypy
 uv run pytest                                 # needs Postgres
