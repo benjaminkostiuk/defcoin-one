@@ -629,7 +629,7 @@ warn_required_dynamic_aliases = true
 
 1. On every pull request, GitHub Actions runs `uv sync --locked`, `ruff format --check`, `ruff check`, `mypy`, pytest against a Postgres service, and a Docker build.
 2. Pull requests also check the API contract: re-export the schema and fail if `frontend/openapi.json` differs, then generate the client and type-check the front end.
-3. On main, after checks pass, it triggers an App Platform deployment from the committed app spec. Turn off automatic deploy on push so failing code cannot ship.
+3. On main, after checks pass, the deploy job waits for approval in the `production` GitHub environment, then deploys the committed app spec to App Platform. Turn off automatic deploy on push so failing code cannot ship.
 4. A pre-deploy job runs `alembic upgrade head` on port 5432. A failed migration stops the release.
 5. Vercel deploys the front end from the same repository.
 

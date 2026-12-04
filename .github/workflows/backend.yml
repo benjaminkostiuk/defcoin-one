@@ -1,0 +1,85 @@
+name: Backend
+
+on:
+  pull_request:
+    paths: &backend_paths
+      - "backend/**"
+      - ".do/**"
+      - ".github/workflows/backend.yml"
+  push:
+    branches: [main]
+    paths: *backend_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its older run. Runs on main each get their own group, so one
+# that is waiting for approval never blocks the next.
+concurrency:
+  group: backend-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.10" # keep in step with backend/Dockerfile
+          working-directory: backend
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run mypy
+      - run: uv run pytest
+      - run: docker build .
+
+  deploy:
+    name: Deploy to DigitalOcean
+    needs: checks
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The job waits here until a required reviewer approves it.
+    environment: production
+    permissions:
+      contents: read
+      actions: read # to read the environment's protection rules
+    steps:
+      # GitHub creates a missing environment with no protection, so fail closed.
+      - name: Require an approval rule
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers")' | grep -qx true || {
+            echo "::error::The production environment has no required reviewers."
+            exit 1
+          }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # App Platform builds the head of main, not this run's commit.
+      - name: Refuse a stale approval
+        run: |
+          git fetch --depth=1 origin main
+          git diff --quiet HEAD FETCH_HEAD -- backend .do || {
+            echo "::error::main has newer backend changes. Approve the latest run instead."
+            exit 1
+          }
+      # Creates the app if it is missing, applies .do/app.yaml, and waits for the result.
+      # Build and deploy logs stay off because this repository's Actions logs are public.
+      - uses: digitalocean/app_action/deploy@cc55bc9b848d25f9c1c9f831cf843fbab3fbfb15 # v2.0.11
+        with:
+          token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
