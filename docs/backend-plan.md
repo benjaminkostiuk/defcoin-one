@@ -24,7 +24,7 @@ Build one FastAPI service that turns exchange records into a common **fill** and
 | Database         | PlanetScale Postgres single node, AWS us-east-1, $5 | Automatic [backups every 12 hours, kept 2 days](https://planetscale.com/docs/postgres/backups.md) by default.                                                   |
 | Images           | Cloudflare R2, $0                                   | [10 GB-month free](https://developers.cloudflare.com/r2/pricing/index.md).                                                                                      |
 
-**Backend stack:** Python, FastAPI, uv, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3, httpx, boto3 for R2. The app connects through PgBouncer on [port 6432](https://planetscale.com/docs/postgres/connecting.md) with server-side prepared statements off. Migrations connect directly on port 5432.
+**Backend stack:** Python, FastAPI, uv, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3 for R2. The app connects through PgBouncer on [port 6432](https://planetscale.com/docs/postgres/connecting.md) with server-side prepared statements off. Schema changes are numbered SQL scripts in `backend/migrations/`, run by hand on port 5432.
 
 **Sync scheduling:** an in-process loop starts due syncs every 5 minutes, so it runs with no browser open (R-1). A unique database index allows one running sync per connection (I-4). A run with a stale heartbeat is marked failed after a restart.
 
@@ -40,7 +40,7 @@ backend/
     ingest/       normalize, upsert, sync runner, scheduler
     trades/       builder, calculations, estimates
     storage/      R2 client
-  migrations/
+  migrations/     numbered SQL scripts, run by hand
   tests/fixtures/
   Dockerfile
   pyproject.toml
@@ -135,7 +135,7 @@ The flat-to-flat rule turns the 28 fills into 12 closed trades with no open rema
 
 ## Database schema
 
-Sixteen tables cover v1 and API fills. The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 28 fills.
+Sixteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 28 fills.
 
 | Group       | Table                               | Purpose                                            |
 | ----------- | ----------------------------------- | -------------------------------------------------- |
@@ -568,11 +568,11 @@ def seal(secrets: dict, conn_id: str, exchange: str) -> Sealed:
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
 | Password (A-1)      | Single user; Argon2id hash in `APP_PASSWORD_HASH`, set with a CLI command                                 |
 | Session (A-2)       | Random 256-bit token; only its SHA-256 is stored; cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, 30 days |
-| Cross-site requests | Check `Origin` on every write; no cross-origin access allowed                                             |
+| Cross-site requests | Check `Origin` on login and cookie-authenticated writes (API key requests skip it); no cross-origin access |
 | Login limits (A-3)  | 5 failures per IP and 20 overall per 15 minutes; the overall cap covers spoofed IPs                       |
 | Script key (A-4)    | Bearer token, hash in the environment, never sent to the front end                                        |
 | Transport (A-5)     | HTTPS to Vercel and the backend; Postgres with `sslmode=verify-full`                                      |
-| Database role       | The app role reads and writes rows only; a separate role runs migrations                                  |
+| Database role       | The app role reads and writes rows only; schema scripts are run by hand with a role that can create tables |
 | Images              | Private bucket; R2 token limited to that bucket; check file type by content, reject SVG                   |
 | Notes               | Sanitize rendered Markdown                                                                                |
 
@@ -584,7 +584,7 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 
 | Phase              | Delivers                                                                       | Done when                                                            |
 | ------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first migration, login        | A push to main deploys; login works through Vercel                   |
+| 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first SQL scripts, login      | A push to main deploys; login works through Vercel                   |
 | 1. Connections     | Exchange registry, connection CRUD, encryption, key rotation                   | Secrets are absent from every response and log in tests              |
 | 2. CSV import      | Variational trades CSV parser, preview, commit, sync log                       | Your sample gives 28 fills; a second import adds 0                   |
 | 3. Trade engine    | Builder, flips, calculations, estimates, rebuild                               | Sample gives 12 closed trades; net PnL totals −$26.2045              |
@@ -593,6 +593,8 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 | 6. Hardening       | Daily backups, restore drill, stale-data banner                                | A restore into a new database branch passes checks                   |
 | 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, funding assignment | No duplicates against CSV history                                    |
 | 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           |
+
+Phase 0's backend login is built; the phase stays open until the web login page ships.
 
 Phase 7 depends on Variational opening its API for real accounts.
 
@@ -630,7 +632,7 @@ warn_required_dynamic_aliases = true
 1. On every pull request, GitHub Actions runs `uv sync --locked`, `ruff format --check`, `ruff check`, `mypy`, pytest against a Postgres service, and a Docker build.
 2. Pull requests also check the API contract: re-export the schema and fail if `frontend/openapi.json` differs, then generate the client and type-check the front end.
 3. On main, after checks pass, the deploy job waits for approval in the `production` GitHub environment, then deploys the committed app spec to App Platform, filling in `DATABASE_URL` from that environment's secrets. Turn off automatic deploy on push so failing code cannot ship.
-4. A pre-deploy job runs `alembic upgrade head` on port 5432. A failed migration stops the release.
+4. Schema changes are not part of a deploy. Run a new script from `backend/migrations/` by hand before approving the deploy that needs it, and keep it compatible with the running code.
 5. The front end has its own workflow: on pull requests and main it runs a frozen install, `biome ci`, type checks, Vitest and a build. On main, after approval in the `production` environment, it deploys to Vercel with the CLI. Vercel's Git deploys are off.
 
 ### Backups (R-2)

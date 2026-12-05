@@ -1,23 +1,20 @@
-import os
 from pathlib import Path
 
+import psycopg
 import pytest
-from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.dialects import postgresql
 
-from app.core.settings import Environment, Settings, load_settings
+from app.core.settings import Environment, load_settings
+from app.db.models import Base
 from app.db.session import (
     connect_args,
     create_db_engine,
     parse_database_url,
     root_certificates,
 )
-from app.main import create_app
-
-
-def client(database_url: str | None, environment: Environment = "production") -> TestClient:
-    secret = SecretStr(database_url) if database_url else None
-    return TestClient(create_app(Settings(environment=environment, database_url=secret)))
+from tests.conftest import SCRIPTS
+from tests.helpers import BEARER, client
 
 
 # Nothing listens on port 1, so connecting fails at once.
@@ -34,7 +31,7 @@ def test_status_without_a_working_database(
     logs_a_failure: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    response = client(database_url).get("/api/v1/status")
+    response = client(database_url).get("/api/v1/status", headers=BEARER)
     body = response.json()
 
     assert response.status_code == 200
@@ -48,11 +45,10 @@ def test_status_without_a_working_database(
     assert "leak-canary" not in caplog.text
 
 
-@pytest.mark.parametrize(("path", "status_code"), [("/api/v1/healthz", 200), ("/", 200)])
-def test_other_routes_ignore_a_broken_database(path: str, status_code: int) -> None:
+def test_healthz_ignores_a_broken_database() -> None:
     broken = client("postgresql://someuser:pw@127.0.0.1:1/postgres")
 
-    assert broken.get(path).status_code == status_code
+    assert broken.get("/api/v1/healthz").status_code == 200
 
 
 @pytest.mark.parametrize("scheme", ["postgres", "postgresql", "postgresql+psycopg"])
@@ -131,10 +127,43 @@ def test_database_url_setting(
     assert "leak-canary" not in repr(settings)
 
 
-@pytest.mark.skipif("TEST_DATABASE_URL" not in os.environ, reason="TEST_DATABASE_URL is not set")
-def test_status_is_ok_with_a_real_database() -> None:
-    body = client(os.environ["TEST_DATABASE_URL"], "development").get("/api/v1/status").json()
+def test_status_is_ok_with_a_real_database(database_url: str) -> None:
+    api = client(database_url, "development")
+
+    body = api.get("/api/v1/status", headers=BEARER).json()
 
     assert body["status"] == "ok"
     assert body["database"]["status"] == "ok"
     assert body["database"]["latency_ms"] >= 0
+
+
+def test_models_match_the_scripts(database_url: str) -> None:
+    dialect = postgresql.dialect()  # type: ignore[no-untyped-call]
+    inspector = inspect(create_engine(parse_database_url(database_url)))
+
+    assert set(inspector.get_table_names()) == {*Base.metadata.tables, "schema_migrations"}
+    for name, table in Base.metadata.tables.items():
+        scripted = {
+            column["name"]: (column["type"].compile(dialect), column["nullable"])
+            for column in inspector.get_columns(name)
+        }
+        modelled = {
+            column.name: (column.type.compile(dialect), column.nullable) for column in table.columns
+        }
+        assert scripted == modelled, name
+        primary_key = inspector.get_pk_constraint(name)["constrained_columns"]
+        assert primary_key == [column.name for column in table.primary_key], name
+        indexes = {index["name"] for index in inspector.get_indexes(name)}
+        assert indexes == {index.name for index in table.indexes}, name
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda script: script.name)
+def test_running_a_script_twice_changes_nothing(script: Path, database_url: str) -> None:
+    url = database_url.replace("postgresql+psycopg://", "postgresql://")
+    count = "SELECT count(*) FROM schema_migrations"
+    with psycopg.connect(url, autocommit=True) as connection:
+        before = connection.execute(count).fetchone()
+        with pytest.raises((psycopg.errors.IntegrityError, psycopg.errors.DuplicateTable)):
+            connection.execute(script.read_bytes())
+        connection.execute("ROLLBACK")
+        assert connection.execute(count).fetchone() == before

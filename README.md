@@ -80,6 +80,29 @@ port `6432`:
 DATABASE_URL=postgresql://ROLE.BRANCH_ID:PASSWORD@HOST:6432/postgres
 ```
 
+### Create the tables
+
+Run the scripts in `backend/migrations/` once, by hand, with a role that can create tables. See
+[backend/migrations/README.md](backend/migrations/README.md).
+
+### Set up login
+
+From `backend/`:
+
+```bash
+uv sync --locked
+uv run python -m app.cli hash-password      # asks for the password, prints its hash
+uv run python -m app.cli generate-api-key   # prints a key for scripts, and its hash
+```
+
+Put the two hashes in `.env` as `APP_PASSWORD_HASH` (in single quotes) and `API_KEY_HASH`. Keep
+the password and the API key in your password manager; neither can be recovered from its hash.
+Production uses its own values, set as secrets on the GitHub `production` environment (without
+quotes).
+
+Changing the password does not end existing sessions. To end them all, run
+`DELETE FROM sessions;` on the database.
+
 ### Start the app
 
 From the repo root:
@@ -97,9 +120,21 @@ The app listens on <http://127.0.0.1:8000> and reloads when you change the code.
 In a second terminal:
 
 ```bash
-curl http://127.0.0.1:8000/                 # {"message":"Hello World"}
 curl http://127.0.0.1:8000/api/v1/healthz   # {"status":"ok"}
-curl http://127.0.0.1:8000/api/v1/status    # "database":{"status":"ok",...}
+
+read -rs API_KEY   # paste the key; it stays out of your shell history
+curl -H "Authorization: Bearer $API_KEY" http://127.0.0.1:8000/api/v1/status
+```
+
+Every route except `/api/v1/healthz` and `/api/v1/auth/login` needs the API key or a session
+cookie. To try the cookie:
+
+```bash
+read -rs PASSWORD
+curl -c cookies.txt -H 'Origin: http://localhost:5173' -H 'Content-Type: application/json' \
+  -d "{\"password\":\"$PASSWORD\"}" http://localhost:8000/api/v1/auth/login
+curl -b cookies.txt http://localhost:8000/api/v1/auth/session
+rm cookies.txt
 ```
 
 If the database status is `error`, the app's terminal shows the reason.
@@ -110,6 +145,9 @@ Interactive API docs are at <http://127.0.0.1:8000/docs>.
 |---|---|---|
 | `ENVIRONMENT` | `development`, `production` | `production`, which turns off `/docs` and `/openapi.json` |
 | `DATABASE_URL` | `postgresql://…` | none; `/api/v1/status` reports `not_configured` |
+| `APP_PASSWORD_HASH` | Argon2id hash | none; login returns 503 |
+| `API_KEY_HASH` | SHA-256 in hex | none; API key access is off |
+| `ALLOWED_ORIGINS` | comma-separated origins | local origins in development, none in production |
 
 ### Run the checks
 
@@ -122,7 +160,14 @@ uv run mypy
 uv run pytest
 ```
 
-One test needs a real Postgres and is skipped unless `TEST_DATABASE_URL` is set. CI sets it.
+Tests that need a real Postgres are skipped unless `TEST_DATABASE_URL` is set. CI sets it. They
+create and drop their own schema. For a throwaway local server:
+
+```bash
+docker run -d --rm --name defcoin-test-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:18
+TEST_DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable' uv run pytest
+docker stop defcoin-test-pg
+```
 
 ### Run the container
 

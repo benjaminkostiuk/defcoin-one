@@ -79,14 +79,18 @@ jobs:
             exit 1
           }
       # The deploy action would silently put an empty value in the app spec.
-      - name: Require the database URL
+      - name: Require the app's secrets
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APP_PASSWORD_HASH: ${{ secrets.APP_PASSWORD_HASH }}
+          API_KEY_HASH: ${{ secrets.API_KEY_HASH }}
         run: |
-          test -n "$DATABASE_URL" || {
-            echo "::error::Set the DATABASE_URL secret on the production environment."
-            exit 1
-          }
+          for name in DATABASE_URL APP_PASSWORD_HASH API_KEY_HASH; do
+            test -n "${!name}" || {
+              echo "::error::Set the $name secret on the production environment."
+              exit 1
+            }
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -102,6 +106,9 @@ jobs:
       # Build and deploy logs stay off because this repository's Actions logs are public.
       - uses: digitalocean/app_action/deploy@cc55bc9b848d25f9c1c9f831cf843fbab3fbfb15 # v2.0.11
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }} # substituted into .do/app.yaml
+          # Substituted into .do/app.yaml
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          APP_PASSWORD_HASH: ${{ secrets.APP_PASSWORD_HASH }}
+          API_KEY_HASH: ${{ secrets.API_KEY_HASH }}
         with:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}

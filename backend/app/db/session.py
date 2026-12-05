@@ -5,6 +5,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import ArgumentError, DBAPIError, SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.settings import Environment
 
@@ -60,6 +61,21 @@ def create_db_engine(raw_url: str, environment: Environment) -> Engine:
         pool_recycle=300,
         hide_parameters=True,
     )
+
+
+class DatabaseNotConfigured(Exception):
+    pass
+
+
+def create_session_factory(engine: Engine) -> sessionmaker[Session]:
+    return sessionmaker(engine, expire_on_commit=False)
+
+
+def database_session(factory: sessionmaker[Session] | None) -> Session:
+    """A new session for one request. Use it as a context manager, which closes it."""
+    if factory is None:
+        raise DatabaseNotConfigured
+    return factory()
 
 
 def ping_database(engine: Engine) -> float | None:

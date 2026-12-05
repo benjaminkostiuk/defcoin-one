@@ -24,7 +24,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 | Layer | Technology |
 |---|---|
-| Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3, httpx, boto3, `cryptography`, uv |
+| Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3, `cryptography`, `argon2-cffi`, uv |
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
 | Frontend libs (proposed) | TanStack Router, Query and Table v9; React Hook Form + Zod; Tiptap (Markdown); React DayPicker v10; `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart (proposed) | KLineChart v10, pending spike; fallback Lightweight Charts |
@@ -40,7 +40,7 @@ Prefer current docs for Table v9, DayPicker v10 and Base UI; older examples are 
 |---|---|
 | Frontend | Vercel Hobby (static SPA; `/api` rewrite to backend, then SPA fallback) |
 | Backend + sync | DigitalOcean App Platform, one 512 MiB instance, NYC |
-| Database | PlanetScale Postgres, us-east-1. App: PgBouncer `:6432`, server-side prepared statements off. Migrations: direct `:5432` |
+| Database | PlanetScale Postgres, us-east-1. App: PgBouncer `:6432`, server-side prepared statements off. Schema scripts: run by hand, direct `:5432` |
 | Images, backups | Cloudflare R2 (private, separate buckets) |
 | CI/CD | GitHub Actions |
 
@@ -60,7 +60,7 @@ backend/
     ingest/       normalize, upsert, sync runner, scheduler
     trades/       builder, calculations, estimates
     storage/      R2 client
-  migrations/
+  migrations/     numbered SQL scripts, run by hand
   tests/fixtures/
   Dockerfile
   pyproject.toml
@@ -91,8 +91,9 @@ ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload   #
 uv run ruff format && uv run ruff check --fix
 uv run mypy
 uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test
-uv run alembic upgrade head
-uv run python -m app.cli export-openapi       # after any API change
+uv run python -m app.cli hash-password        # also: generate-api-key
+# database scripts: see backend/migrations/README.md
+# export-openapi is not set up yet
 
 # frontend/
 pnpm install
@@ -131,7 +132,7 @@ pnpm build
 - All journal edits (form and chart) go through one save queue per trade, with `version` checks (409 on stale).
 
 **Security**
-- Every route requires a session or script key, except login and health check. Check `Origin` on writes. Temporary exception: `GET /api/v1/status` is open until login exists, so it returns no hosts, users or error text.
+- Every route requires a session or script key, except login and health check. Add new routes to the protected router in `app/main.py`. Check `Origin` on login and on cookie-authenticated writes; API key requests skip it.
 - Exchange secrets: AES-256-GCM, row-bound AAD, key only in backend env. Never return, log or echo them. Request models use `SecretStr`.
 - Read-only exchange keys only. Exchange hosts are fixed in code.
 - No secrets in the repo, in `VITE_` variables or in browser storage.
@@ -143,7 +144,7 @@ pnpm build
 **Python**
 - Ruff (line length 100; rules `E,F,I,B,UP,S`) and mypy strict with the Pydantic plugin.
 - SQLAlchemy models use `Mapped[...]`. Every route declares a response model, tag and the shared error shape `{ "error": { "code", "message", "fields" } }`.
-- Schema changes only through Alembic migrations.
+- Schema changes only through a new numbered script in `backend/migrations/` (no Alembic). Never edit one that has run. Keep `app/db/models.py` in step.
 
 **TypeScript**
 - Biome for format and lint, `tsc` for types.

@@ -1,12 +1,15 @@
+import threading
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request, Response
 
-from app.api import system
+from app.api import auth, system
+from app.core.auth import require_auth
+from app.core.errors import error_responses, register_error_handlers
 from app.core.settings import Settings, load_settings
-from app.db.session import create_db_engine
+from app.db.session import create_db_engine, create_session_factory
 
 API_PREFIX = "/api/v1"
 
@@ -16,6 +19,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if app.state.db_engine is not None:
         app.state.db_engine.dispose()
+
+
+async def forbid_caching(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    # Keeps private data out of the Vercel CDN.
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -36,8 +49,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.database_url
         else None
     )
-    app.include_router(system.root_router)
-    app.include_router(system.api_router, prefix=API_PREFIX)
+    app.state.session_factory = (
+        create_session_factory(app.state.db_engine) if app.state.db_engine else None
+    )
+    app.state.login_lock = threading.Lock()
+    register_error_handlers(app)
+    app.middleware("http")(forbid_caching)
+
+    public = APIRouter(prefix=API_PREFIX, responses=error_responses(422))
+    public.include_router(system.public_router)
+    public.include_router(auth.public_router)
+    # Add new routes here, so they require a session or the API key without further work.
+    protected = APIRouter(
+        prefix=API_PREFIX,
+        dependencies=[Depends(require_auth)],
+        responses=error_responses(401, 422),
+    )
+    protected.include_router(system.router)
+    protected.include_router(auth.router)
+    app.include_router(public)
+    app.include_router(protected)
     return app
 
 
