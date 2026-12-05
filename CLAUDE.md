@@ -92,8 +92,15 @@ uv run pytest                                 # set TEST_DATABASE_URL for the Po
 uv run alembic upgrade head
 uv run python -m app.cli export-openapi       # after any API change
 
-# frontend/  (pnpm scripts)
-pnpm <script>    # generate, dev, build, format, lint, typecheck, test, e2e
+# frontend/
+pnpm install
+pnpm dev                                      # :5173, proxies /api to :8000
+pnpm format                                   # Biome format + safe fixes
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+# generate and e2e scripts are not set up yet
 ```
 
 ## Invariants (do not break)
@@ -137,7 +144,7 @@ pnpm <script>    # generate, dev, build, format, lint, typecheck, test, e2e
 - Schema changes only through Alembic migrations.
 
 **TypeScript**
-- Biome for format and lint (proposed), `tsc --noEmit` for types.
+- Biome for format and lint, `tsc` for types.
 - Format time only via `lib/time.ts`.
 - Keep edits to `components/ui/` minimal.
 

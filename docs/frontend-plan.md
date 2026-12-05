@@ -254,7 +254,7 @@ flowchart LR
 
 ## Libraries and tooling
 
-Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`.
+Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, which holds the versions actually installed. Node is 26.x, and pnpm is pinned to 10 because Vercel has [open install problems with pnpm 12](https://github.com/vercel/vercel/issues/17434).
 
 |Area|Package|Version|
 |---|---|---|
@@ -276,7 +276,7 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`.
 |Tests|`vitest`, `msw`, `@playwright/test`, Testing Library|5.1.2, 3.0.8, 1.65.1|
 
 - **TypeScript.** 7.0 is out but [ships no programmatic API](https://blog.openreplay.com/upgrade-typescript-7/) until 7.1. The client generator depends on `typescript` as a library, so start on 6.0 and move later.
-- **Formatting and lint (closes the backend plan's open item).** Biome does both with one config. Turn on its React hooks rules and Tailwind class sorting (check that rule's maturity). Choose ESLint with Prettier instead if you want the wider plugin set.
+- **Formatting and lint (closes the backend plan's open item).** Biome does both with one config. Turn on its React hooks rules and Tailwind class sorting (check that rule's maturity). **Decided:** Biome. Its class sorting rule (`useTailwindSortedClasses`) is still in `nursery` with an unsafe fix, so it is off.
 - **Scripts.** `generate`, `dev`, `build`, `format`, `lint`, `typecheck`, `test`, `e2e`.
 - **CI.** Frozen install, generate client, `biome ci`, `tsc --noEmit`, Vitest, build, then Playwright against mocked APIs.
 
@@ -358,4 +358,4 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |9|Dark mode, light mode or both?|Both, dark by default. K-2's "white" becomes the plain background|
 |10|Calendar: week start, weekends, weekly totals? How many months at once?|Sunday start, show weekends, no weekly totals, up to 12 months|
 |11|What screen sizes do you use?|1280px and wider|
-|12|Biome, or ESLint with Prettier?|Biome|
+|12|Biome, or ESLint with Prettier?|**Decided:** Biome|

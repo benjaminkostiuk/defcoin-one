@@ -1,5 +1,57 @@
 # DefCoin One
 
+## Run the frontend locally
+
+### Prerequisites
+
+- [Node.js](https://nodejs.org/) 26, the version Vercel builds with. With nvm: `nvm install 26`.
+- [pnpm](https://pnpm.io/installation): `npm install -g pnpm`. Any recent pnpm works, since it
+  switches to the version pinned in `frontend/package.json`.
+
+### Start the app
+
+From the repo root:
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+The app listens on <http://localhost:5173> and reloads when you change the code. Stop it with `Ctrl+C`.
+
+Requests to `/api` are forwarded to the backend on <http://127.0.0.1:8000>, so start the backend too
+(see below) when you need data. The hello screen works without it.
+
+### Run the checks
+
+From `frontend/`:
+
+```bash
+pnpm format      # format and apply safe lint fixes
+pnpm lint        # report only
+pnpm typecheck
+pnpm test
+```
+
+### Build for production
+
+```bash
+pnpm build       # type checks, then writes dist/
+pnpm preview     # serves dist/ on http://localhost:4173
+```
+
+`pnpm preview` does not apply the rewrites in `vercel.json`.
+
+### Add a component
+
+Components come from [shadcn/ui](https://ui.shadcn.com/) on Base UI and are copied into
+`src/components/ui/`:
+
+```bash
+pnpm exec shadcn add dialog
+```
+
 ## Run the backend locally
 
 ### Prerequisites
