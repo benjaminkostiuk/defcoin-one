@@ -1,0 +1,104 @@
+name: Frontend
+
+on:
+  pull_request:
+    paths: &frontend_paths
+      - "frontend/**"
+      - ".github/workflows/frontend.yml"
+  push:
+    branches: [main]
+    paths: *frontend_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels its older run. Runs on main each get their own group, so one
+# that is waiting for approval never blocks the next.
+concurrency:
+  group: frontend-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json # reads the pinned pnpm version
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/package.json
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec biome ci
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  deploy:
+    name: Deploy to Vercel
+    needs: checks
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The job waits here until a required reviewer approves it.
+    environment: production
+    permissions:
+      contents: read
+      actions: read # to read the environment's protection rules
+    steps:
+      # GitHub creates a missing environment with no protection, so fail closed.
+      - name: Require an approval rule
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers")' | grep -qx true || {
+            echo "::error::The production environment has no required reviewers."
+            exit 1
+          }
+      - name: Require the Vercel settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            test -n "${!name}" || {
+              echo "::error::Set the $name secret on the production environment."
+              exit 1
+            }
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # This run deploys its own commit, so approving an old run would roll the site back.
+      - name: Refuse a stale approval
+        run: |
+          git fetch --depth=1 origin main
+          git diff --quiet HEAD FETCH_HEAD -- frontend || {
+            echo "::error::main has newer frontend changes. Approve the latest run instead."
+            exit 1
+          }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/package.json
+      - run: npm install --global vercel@68.6.0
+      # Runs from the repository root: the Vercel project's Root Directory points at frontend/.
+      # Vercel builds the app, so build logs stay out of this repository's public Actions logs.
+      - name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: vercel deploy --prod

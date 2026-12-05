@@ -249,7 +249,7 @@ flowchart LR
 - Set a Content Security Policy. `img-src` must allow the R2 host, because image requests redirect there.
 - Send `Cache-Control: no-store` on API responses so the Vercel CDN keeps no private data.
 - Vercel [times out proxied requests at 120 seconds](https://vercel.com/docs/limits). Test a 10 MB image upload through the rewrite in phase F0; I did not confirm a body size limit.
-- Preview deployments would call the production API and fail the backend's `Origin` check. Proposed: previews are for layout only.
+- **Decided:** no preview deployments. GitHub Actions deploys production after approval, and Vercel's Git deploys are off (`git.deploymentEnabled`).
 - Local development uses the Vite proxy. The backend must accept the local origin in development.
 
 ## Libraries and tooling
@@ -278,7 +278,7 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, wh
 - **TypeScript.** 7.0 is out but [ships no programmatic API](https://blog.openreplay.com/upgrade-typescript-7/) until 7.1. The client generator depends on `typescript` as a library, so start on 6.0 and move later.
 - **Formatting and lint (closes the backend plan's open item).** Biome does both with one config. Turn on its React hooks rules and Tailwind class sorting (check that rule's maturity). **Decided:** Biome. Its class sorting rule (`useTailwindSortedClasses`) is still in `nursery` with an unsafe fix, so it is off.
 - **Scripts.** `generate`, `dev`, `build`, `format`, `lint`, `typecheck`, `test`, `e2e`.
-- **CI.** Frozen install, generate client, `biome ci`, `tsc --noEmit`, Vitest, build, then Playwright against mocked APIs.
+- **CI.** Frozen install, generate client, `biome ci`, `tsc --noEmit`, Vitest, build, then Playwright against mocked APIs. Client generation and Playwright join the workflow when they are set up.
 
 ### Folder layout
 

@@ -44,6 +44,8 @@ Prefer current docs for Table v9, DayPicker v10 and Base UI; older examples are 
 | Images, backups | Cloudflare R2 (private, separate buckets) |
 | CI/CD | GitHub Actions |
 
+Both apps deploy from GitHub Actions after approval in the `production` environment; the hosts never deploy on push.
+
 No queue, worker service or local disk storage. The sync scheduler runs inside the backend process.
 
 ## Layout

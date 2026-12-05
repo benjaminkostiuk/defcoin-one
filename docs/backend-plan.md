@@ -600,7 +600,7 @@ Phase 7 depends on Variational opening its API for real accounts.
 
 - **Ruff** formats and lints the backend. Use `ruff format` to rewrite files and `ruff check --fix` for safe lint fixes; CI runs both without changing files.
 - **mypy** type-checks the backend in strict mode with the [Pydantic plugin](https://pydantic.dev/docs/validation/latest/integrations/dev-tools/mypy/), which checks model constructor arguments. SQLAlchemy models use `Mapped[...]` annotations, so they need no plugin.
-- **Front end.** TypeScript's compiler checks types (`tsc`). Its formatter and linter are not chosen yet.
+- **Front end.** TypeScript's compiler checks types (`tsc`). Biome formats and lints.
 
 Settings live in `backend/pyproject.toml`, with Ruff and mypy pinned in `uv.lock`:
 
@@ -631,7 +631,7 @@ warn_required_dynamic_aliases = true
 2. Pull requests also check the API contract: re-export the schema and fail if `frontend/openapi.json` differs, then generate the client and type-check the front end.
 3. On main, after checks pass, the deploy job waits for approval in the `production` GitHub environment, then deploys the committed app spec to App Platform, filling in `DATABASE_URL` from that environment's secrets. Turn off automatic deploy on push so failing code cannot ship.
 4. A pre-deploy job runs `alembic upgrade head` on port 5432. A failed migration stops the release.
-5. Vercel deploys the front end from the same repository.
+5. The front end has its own workflow: on pull requests and main it runs a frozen install, `biome ci`, type checks, Vitest and a build. On main, after approval in the `production` environment, it deploys to Vercel with the CLI. Vercel's Git deploys are off.
 
 ### Backups (R-2)
 
