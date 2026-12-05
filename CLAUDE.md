@@ -147,7 +147,7 @@ pnpm <script>    # generate, dev, build, format, lint, typecheck, test, e2e
 - Tabular, right-aligned numbers.
 
 **Tests**
-- Use `pytest.mark.parameterize` where possible to cut down on test code duplication. Prefer passing state in as params rather than having static "test" state in fixtures.
+- Use `pytest.mark.parametrize` where possible to cut down on test code duplication. Prefer passing state in as params rather than having static "test" state in fixtures.
 
 ## Testing
 
