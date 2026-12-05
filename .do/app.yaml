@@ -19,6 +19,12 @@ services:
       - key: ENVIRONMENT
         value: production
         scope: RUN_TIME
+      # Filled in by the deploy job from the production environment's secret. Each deploy
+      # replaces the app's settings with this file, so a value typed into the console is lost.
+      - key: DATABASE_URL
+        value: "${DATABASE_URL}"
+        type: SECRET
+        scope: RUN_TIME
 
 ingress:
   rules:

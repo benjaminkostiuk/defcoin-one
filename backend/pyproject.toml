@@ -5,7 +5,9 @@ description = "DefCoin One backend"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "fastapi>=0.165.1",
+    "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
+    "sqlalchemy>=2.1.10",
     "uvicorn[standard]>=0.55.0",
 ]
 

@@ -85,10 +85,10 @@ Update this section as scaffolding lands.
 ```bash
 # backend/
 uv sync --locked
-ENVIRONMENT=development uv run uvicorn app.main:app --reload   # docs at /docs
+ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload   # docs at /docs
 uv run ruff format && uv run ruff check --fix
 uv run mypy
-uv run pytest                                 # needs Postgres
+uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test
 uv run alembic upgrade head
 uv run python -m app.cli export-openapi       # after any API change
 
@@ -122,7 +122,7 @@ pnpm <script>    # generate, dev, build, format, lint, typecheck, test, e2e
 - All journal edits (form and chart) go through one save queue per trade, with `version` checks (409 on stale).
 
 **Security**
-- Every route requires a session or script key, except login and health check. Check `Origin` on writes.
+- Every route requires a session or script key, except login and health check. Check `Origin` on writes. Temporary exception: `GET /api/v1/status` is open until login exists, so it returns no hosts, users or error text.
 - Exchange secrets: AES-256-GCM, row-bound AAD, key only in backend env. Never return, log or echo them. Request models use `SecretStr`.
 - Read-only exchange keys only. Exchange hosts are fixed in code.
 - No secrets in the repo, in `VITE_` variables or in browser storage.
@@ -145,6 +145,9 @@ pnpm <script>    # generate, dev, build, format, lint, typecheck, test, e2e
 - Desktop first (1280px+). Every data view has loading, empty and error states.
 - Color is never the only cue: add a word or sign. Use theme tokens for win, loss, break-even, long, short.
 - Tabular, right-aligned numbers.
+
+**Tests**
+- Use `pytest.mark.parameterize` where possible to cut down on test code duplication. Prefer passing state in as params rather than having static "test" state in fixtures.
 
 ## Testing
 

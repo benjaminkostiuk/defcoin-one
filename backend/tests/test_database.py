@@ -1,0 +1,140 @@
+import os
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from app.core.settings import Environment, Settings, load_settings
+from app.db.session import (
+    connect_args,
+    create_db_engine,
+    parse_database_url,
+    root_certificates,
+)
+from app.main import create_app
+
+
+def client(database_url: str | None, environment: Environment = "production") -> TestClient:
+    secret = SecretStr(database_url) if database_url else None
+    return TestClient(create_app(Settings(environment=environment, database_url=secret)))
+
+
+# Nothing listens on port 1, so connecting fails at once.
+@pytest.mark.parametrize(
+    ("database_url", "database_status", "logs_a_failure"),
+    [
+        (None, "not_configured", False),
+        ("postgresql://someuser:leak-canary@127.0.0.1:1/postgres", "error", True),
+    ],
+)
+def test_status_without_a_working_database(
+    database_url: str | None,
+    database_status: str,
+    logs_a_failure: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    response = client(database_url).get("/api/v1/status")
+    body = response.json()
+
+    assert response.status_code == 200
+    assert body["status"] == "degraded"
+    assert body["environment"] == "production"
+    assert body["uptime_seconds"] >= 0
+    assert body["database"] == {"status": database_status, "latency_ms": None}
+    for private in ("leak-canary", "someuser", "127.0.0.1"):
+        assert private not in response.text
+    assert ("Database check failed" in caplog.text) is logs_a_failure
+    assert "leak-canary" not in caplog.text
+
+
+@pytest.mark.parametrize(("path", "status_code"), [("/api/v1/healthz", 200), ("/", 200)])
+def test_other_routes_ignore_a_broken_database(path: str, status_code: int) -> None:
+    broken = client("postgresql://someuser:pw@127.0.0.1:1/postgres")
+
+    assert broken.get(path).status_code == status_code
+
+
+@pytest.mark.parametrize("scheme", ["postgres", "postgresql", "postgresql+psycopg"])
+def test_url_uses_psycopg_3(scheme: str) -> None:
+    engine = create_db_engine(f"{scheme}://u:p@db.example:6432/postgres", "production")
+
+    assert engine.url.drivername == "postgresql+psycopg"
+
+
+@pytest.mark.parametrize(
+    ("environment", "query", "sslmode"),
+    [
+        ("production", "", "verify-full"),
+        ("production", "?sslmode=disable", "verify-full"),
+        ("production", "?sslmode=require", "verify-full"),
+        ("development", "", "verify-full"),
+        # A pasted string with sslrootcert=system must not undo the certificate file.
+        ("development", "?sslmode=verify-full&sslrootcert=system", "verify-full"),
+        # None: the app adds nothing, so the URL's own setting applies.
+        ("development", "?sslmode=disable", None),
+    ],
+)
+def test_connection_options(environment: Environment, query: str, sslmode: str | None) -> None:
+    args = connect_args(parse_database_url(f"postgresql://u:p@db.example/x{query}"), environment)
+
+    assert args.get("sslmode") == sslmode
+    assert args.get("sslrootcert") == (root_certificates() if sslmode else None)
+    assert args["prepare_threshold"] is None
+
+
+@pytest.mark.parametrize("bundle_exists", [True, False])
+def test_root_certificates(bundle_exists: bool, tmp_path: Path) -> None:
+    bundle = tmp_path / "ca-certificates.crt"
+    if bundle_exists:
+        bundle.touch()
+
+    assert root_certificates(bundle) == (str(bundle) if bundle_exists else "system")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "leak-canary",
+        "mysql://u:leak-canary@db.example/x",
+        "postgresql://u:p@db.example:leak-canary/x",
+    ],
+)
+def test_a_bad_url_fails_without_echoing_it(url: str) -> None:
+    with pytest.raises(ValueError) as error:
+        create_db_engine(url, "production")
+
+    assert "leak-canary" not in str(error.value)
+    assert error.value.__suppress_context__ or error.value.__context__ is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("postgresql://u:leak-canary@db.example/x", "postgresql://u:leak-canary@db.example/x"),
+    ],
+)
+def test_database_url_setting(
+    value: str | None, expected: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if value is None:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+    else:
+        monkeypatch.setenv("DATABASE_URL", value)
+
+    settings = load_settings()
+
+    loaded = settings.database_url.get_secret_value() if settings.database_url else None
+    assert loaded == expected
+    assert "leak-canary" not in repr(settings)
+
+
+@pytest.mark.skipif("TEST_DATABASE_URL" not in os.environ, reason="TEST_DATABASE_URL is not set")
+def test_status_is_ok_with_a_real_database() -> None:
+    body = client(os.environ["TEST_DATABASE_URL"], "development").get("/api/v1/status").json()
+
+    assert body["status"] == "ok"
+    assert body["database"]["status"] == "ok"
+    assert body["database"]["latency_ms"] >= 0

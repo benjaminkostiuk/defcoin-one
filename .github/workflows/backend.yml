@@ -25,6 +25,15 @@ jobs:
     name: Checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres # throwaway, exists only for this job
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 30
     defaults:
       run:
         working-directory: backend
@@ -43,6 +52,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run mypy
       - run: uv run pytest
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres?sslmode=disable
       - run: docker build .
 
   deploy:
@@ -67,6 +78,15 @@ jobs:
             echo "::error::The production environment has no required reviewers."
             exit 1
           }
+      # The deploy action would silently put an empty value in the app spec.
+      - name: Require the database URL
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          test -n "$DATABASE_URL" || {
+            echo "::error::Set the DATABASE_URL secret on the production environment."
+            exit 1
+          }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -81,5 +101,7 @@ jobs:
       # Creates the app if it is missing, applies .do/app.yaml, and waits for the result.
       # Build and deploy logs stay off because this repository's Actions logs are public.
       - uses: digitalocean/app_action/deploy@cc55bc9b848d25f9c1c9f831cf843fbab3fbfb15 # v2.0.11
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }} # substituted into .do/app.yaml
         with:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
