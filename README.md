@@ -21,7 +21,19 @@ pnpm dev
 The app listens on <http://localhost:5173> and reloads when you change the code. Stop it with `Ctrl+C`.
 
 Requests to `/api` are forwarded to the backend on <http://127.0.0.1:8000>, so start the backend too
-(see below) when you need data. The hello screen works without it.
+(see below). Logging in needs its database tables and `APP_PASSWORD_HASH`. The session cookie is
+`Secure`: Chrome and Firefox accept it on `http://localhost`, Safari may not.
+
+### The API client
+
+`frontend/openapi.json` is the contract with the backend. After changing the API, from `backend/`:
+
+```bash
+uv run python -m app.cli export-openapi
+```
+
+Commit the file. `pnpm dev`, `build`, `typecheck` and `test` generate the typed client in
+`src/client/` from it (`pnpm generate` does only that). A backend test fails if it is out of date.
 
 ### Run the checks
 
@@ -41,7 +53,8 @@ pnpm build       # type checks, then writes dist/
 pnpm preview     # serves dist/ on http://localhost:4173
 ```
 
-`pnpm preview` does not apply the rewrites in `vercel.json`.
+`pnpm preview` sends the headers from `vercel.json` and proxies `/api` like `pnpm dev`. To log in
+through it, start the backend with `ALLOWED_ORIGINS=http://localhost:4173`.
 
 ### Add a component
 

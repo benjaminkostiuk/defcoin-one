@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
+from fastapi.routing import APIRoute
 
 from app.api import auth, system
 from app.core.auth import require_auth
@@ -19,6 +20,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if app.state.db_engine is not None:
         app.state.db_engine.dispose()
+
+
+def operation_id(route: APIRoute) -> str:
+    """Short, stable names for the generated client. Route function names must be unique."""
+    return route.name
 
 
 async def forbid_caching(
@@ -41,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/openapi.json" if dev else None,
         lifespan=lifespan,
+        generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
     app.state.started_at = time.monotonic()
