@@ -2,13 +2,18 @@ name: Backend
 
 on:
   pull_request:
-    paths: &backend_paths
+    paths:
       - "backend/**"
       - ".do/**"
       - ".github/workflows/backend.yml"
+      # A pytest test checks that this matches the backend. Not a reason to deploy, below.
+      - "frontend/openapi.json"
   push:
     branches: [main]
-    paths: *backend_paths
+    paths:
+      - "backend/**"
+      - ".do/**"
+      - ".github/workflows/backend.yml"
   workflow_dispatch:
 
 permissions:

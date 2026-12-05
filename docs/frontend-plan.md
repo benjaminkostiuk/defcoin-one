@@ -13,7 +13,7 @@ Build a client-only React app that reads and edits data through the FastAPI back
 | Calendar        | No new library: React DayPicker (already under shadcn's Calendar) with a custom day cell |
 | Server data     | TanStack Query over the generated Hey API client                                         |
 | Tables          | TanStack Table v9 with server-side sort, filter and paging                               |
-| Routing         | TanStack Router, with filters kept in the URL                                            |
+| Routing         | TanStack Router, routes in code (`router.tsx`), filters kept in the URL |
 | Notes editor    | Tiptap, saving Markdown                                                                  |
 | Format and lint | Biome; `tsc` for types                                                                   |
 
@@ -237,7 +237,7 @@ flowchart LR
 
 - **Client.** Generate with `@hey-api/openapi-ts`, including its [TanStack Query plugin](https://heyapi.dev/openapi-ts/plugins/tanstack-query). Pin the exact version.
 - **State.** Server data lives in the query cache, filters in the URL, and the rest in component state. No global store.
-- **Forms.** React Hook Form with Zod for login, connections and journal numbers.
+- **Forms (decided).** React Hook Form with Zod and `@hookform/resolvers` for login, connections and journal numbers. Import `z` from `lib/zod`, which turns off code generation that the Content Security Policy blocks.
 - **Decimals (N-2).** Keep API strings. Format with `Intl.NumberFormat`; use `decimal.js` for the few browser sums. Convert to numbers only to draw the chart. Trade math stays on the server, apart from the RR drag preview.
 - **Time (N-1).** One `lib/time.ts` formats everything in `America/New_York`, labelled ET, using `date-fns` and `@date-fns/tz`. Never rely on the computer's own time zone.
 
@@ -246,7 +246,7 @@ flowchart LR
 - A route guard calls `GET /auth/session`. Any 401 sends you to login and returns you afterwards, keeping drafts.
 - The session cookie is HttpOnly; the app stores no password, token or exchange secret (A-2, A-4). No secret goes into a `VITE_` variable.
 - `vercel.json` needs the `/api` rewrite first, then the single-page fallback.
-- Set a Content Security Policy. `img-src` must allow the R2 host, because image requests redirect there.
+- The Content Security Policy is set in `vercel.json`, and `pnpm preview` sends the same headers. `img-src` must also allow the R2 host once images arrive, because image requests redirect there.
 - Send `Cache-Control: no-store` on API responses so the Vercel CDN keeps no private data.
 - Vercel [times out proxied requests at 120 seconds](https://vercel.com/docs/limits). Test a 10 MB image upload through the rewrite in phase F0; I did not confirm a body size limit.
 - **Decided:** no preview deployments. GitHub Actions deploys production after approval, and Vercel's Git deploys are off (`git.deploymentEnabled`).
@@ -314,11 +314,11 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 |Phase|Delivers|Done when|Needs backend|
 |---|---|---|---|
-|F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel; a 10 MB upload passes the rewrite|Phase 0|
+|F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel|Phase 0|
 |F1. Chart spike|Prototype and library decision|The 9 spike checks pass|None|
 |F2. Connections and import|CRUD, CSV preview and commit, sync log, banner|Your sample imports from the browser|1, 2|
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
-|F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests|4|
+|F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; a 10 MB upload passes the rewrite|4|
 |F5. Chart|Candles, fills, timeframes, drawings, RR sync|A drag updates the journal and survives reload|4|
 |F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
@@ -355,7 +355,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |6|May the chart move a stop to the profit side (for example, a trailed stop)?|No; the journal holds the initial stop used for R|
 |7|Which drawing tools must v1 have beyond the three? Do you need a measure tool or indicators such as EMA or VWAP?|Three tools, no indicators|
 |8|Notes: formatted editor, or Markdown with a preview?|Formatted editor|
-|9|Dark mode, light mode or both?|Both, dark by default. K-2's "white" becomes the plain background|
+|9|Dark mode, light mode or both?|**Decided:** light only for now|
 |10|Calendar: week start, weekends, weekly totals? How many months at once?|Sunday start, show weekends, no weekly totals, up to 12 months|
 |11|What screen sizes do you use?|1280px and wider|
 |12|Biome, or ESLint with Prettier?|**Decided:** Biome|

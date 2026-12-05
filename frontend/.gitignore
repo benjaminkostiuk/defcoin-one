@@ -1,4 +1,6 @@
 node_modules/
+# Generated from openapi.json by `pnpm generate`.
+src/client/
 dist/
 *.tsbuildinfo
 .vercel/

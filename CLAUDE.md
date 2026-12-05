@@ -26,7 +26,8 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 |---|---|
 | Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3, `cryptography`, `argon2-cffi`, uv |
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
-| Frontend libs (proposed) | TanStack Router, Query and Table v9; React Hook Form + Zod; Tiptap (Markdown); React DayPicker v10; `decimal.js`; `date-fns` + `@date-fns/tz` |
+| Frontend libs | TanStack Router (routes in `router.tsx`) and Query; React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
+| Frontend libs (proposed) | TanStack Table v9; Tiptap (Markdown); React DayPicker v10; `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart (proposed) | KLineChart v10, pending spike; fallback Lightweight Charts |
 | Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
@@ -93,17 +94,18 @@ uv run mypy
 uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test
 uv run python -m app.cli hash-password        # also: generate-api-key
 # database scripts: see backend/migrations/README.md
-# export-openapi is not set up yet
+uv run python -m app.cli export-openapi       # after any API change; commit the file
 
 # frontend/
 pnpm install
+pnpm generate                                 # src/client from openapi.json; the next 4 run it
 pnpm dev                                      # :5173, proxies /api to :8000
 pnpm format                                   # Biome format + safe fixes
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
-# generate and e2e scripts are not set up yet
+# the e2e script is not set up yet
 ```
 
 ## Invariants (do not break)
@@ -153,6 +155,7 @@ pnpm build
 
 **UI**
 - Desktop first (1280px+). Every data view has loading, empty and error states.
+- Light theme only for now. New pages go under the gated route in `router.tsx`.
 - Color is never the only cue: add a word or sign. Use theme tokens for win, loss, break-even, long, short.
 - Tabular, right-aligned numbers.
 
