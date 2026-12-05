@@ -1,6 +1,12 @@
 name: defcoin-one
 region: nyc
 
+# The Vercel rewrite and scripts reach the API here. DNS: CNAME api -> the app's
+# ondigitalocean.app host.
+domains:
+  - domain: api.defcoin.one
+    type: PRIMARY
+
 services:
   - name: api
     github:
@@ -19,10 +25,22 @@ services:
       - key: ENVIRONMENT
         value: production
         scope: RUN_TIME
-      # Filled in by the deploy job from the production environment's secret. Each deploy
+      # Browsers may log in and write only from here. The apex redirects to www.
+      - key: ALLOWED_ORIGINS
+        value: https://www.defcoin.one
+        scope: RUN_TIME
+      # Filled in by the deploy job from the production environment's secrets. Each deploy
       # replaces the app's settings with this file, so a value typed into the console is lost.
       - key: DATABASE_URL
         value: "${DATABASE_URL}"
+        type: SECRET
+        scope: RUN_TIME
+      - key: APP_PASSWORD_HASH
+        value: "${APP_PASSWORD_HASH}"
+        type: SECRET
+        scope: RUN_TIME
+      - key: API_KEY_HASH
+        value: "${API_KEY_HASH}"
         type: SECRET
         scope: RUN_TIME
 
