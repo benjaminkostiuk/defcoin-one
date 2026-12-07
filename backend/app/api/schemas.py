@@ -1,10 +1,35 @@
-from datetime import datetime
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+)
 
 from app.core.auth import AuthMethod
 from app.core.settings import Environment
+from app.exchanges.base import Capabilities
+
+# The database answers in its session's time zone; the API always speaks UTC (N-1).
+UtcDatetime = Annotated[datetime, AfterValidator(lambda value: value.astimezone(UTC))]
+
+# No control characters: Postgres rejects NUL, and the rest cannot be seen.
+Nickname = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[^\x00-\x1f\x7f-\x9f]*$",
+    ),
+]
 
 
 class LoginRequest(BaseModel):
@@ -32,3 +57,78 @@ class StatusResponse(BaseModel):
     environment: Environment
     uptime_seconds: int
     database: DatabaseStatus
+
+
+def not_nullable(schema: dict[str, Any]) -> None:
+    """Publish an optional field as one that may be left out but not set to null.
+
+    Only the schema changes. Narrowing the type itself would rename the field in errors.
+    """
+    (value,) = [option for option in schema.pop("anyOf") if option != {"type": "null"}]
+    schema.update(value)
+    del schema["default"]
+
+
+class ConfigField(BaseModel):
+    """One setting of an exchange, enough to build its form input."""
+
+    name: str
+    label: str
+    type: Literal["boolean", "string"]
+    required: bool
+    default: bool | str | None
+
+
+class ExchangeResponse(BaseModel):
+    key: str
+    name: str
+    capabilities: Capabilities
+    config_fields: list[ConfigField]
+
+
+class ExchangeList(BaseModel):
+    items: list[ExchangeResponse]
+
+
+class ConnectionCreate(BaseModel):
+    # Anything unexpected, such as credentials, is refused rather than silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
+    exchange: str
+    nickname: Nickname
+    # Checked against the exchange's own model.
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectionUpdate(BaseModel):
+    """Leave a field out to keep it. `config` replaces the whole object."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nickname: Nickname | None = Field(default=None, json_schema_extra=not_nullable)
+    config: dict[str, Any] | None = Field(default=None, json_schema_extra=not_nullable)
+    sync_enabled: StrictBool | None = Field(default=None, json_schema_extra=not_nullable)
+
+    # Runs only for fields that were sent, so a default of None still means "keep".
+    @field_validator("nickname", "config", "sync_enabled", mode="before")
+    @classmethod
+    def refuse_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Leave the field out instead of sending null")
+        return value
+
+
+class ConnectionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    exchange: str
+    nickname: str
+    config: dict[str, Any]
+    sync_enabled: bool
+    last_success_at: UtcDatetime | None
+    created_at: UtcDatetime
+
+
+class ConnectionList(BaseModel):
+    items: list[ConnectionResponse]
