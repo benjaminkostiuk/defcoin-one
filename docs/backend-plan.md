@@ -1,13 +1,13 @@
 ## Overview
 
-Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covers Variational CSV import; Variational, Hyperliquid and Kraken API sync plug in later as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01.
+Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covers Variational CSV import; Variational, Hyperliquid and Kraken API sync plug in later as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01. It also keeps no raw exchange records, a departure from I-7.
 
 
 | Decision            | Choice                                                                                                     |
 | ------------------- | ---------------------------------------------------------------------------------------------------------- |
 | Atomic trade record | Fills, with cash events added later for API exchanges; Variational v1 uses fills only                      |
 | Trades              | Derived from fills and rebuildable; your journal fields are stored separately                              |
-| Provenance          | Every source record is kept raw, tagged with method and import run                                         |
+| Provenance          | Each fill records its connection, method and import run; no raw records or uploaded files are kept         |
 | Credentials         | AES-256-GCM in Postgres, key held only in the backend environment, never returned by the API               |
 | Browser to API      | Same origin through a Vercel rewrite, with an HttpOnly session cookie                                      |
 | Background work     | Runs inside the single backend container; no queue or second service                                       |
@@ -74,12 +74,13 @@ class ExchangeAdapter(Protocol):
     secret_model: type[BaseModel]     # SecretStr fields
     capabilities: Capabilities        # csv, api, funding, orders, positions
 
-    def parse_csv(self, file: CsvFile) -> NormalizedBatch: ...
+    csv_columns: tuple[str, ...]      # required headers
+    def parse_row(self, row) -> ParsedRow: ...   # a fill or none, and a warning
     def test(self, config, secrets) -> TestResult: ...
     def fetch(self, config, secrets, cursors) -> Iterator[Page]: ...
 ```
 
-`NormalizedBatch` holds instruments, fills, cash events, later orders and positions, and the raw payload of each. `Page` is a batch plus the next cursor. Shared code does all database writes, so adapters stay pure and easy to test with saved fixtures.
+CSV rows and API pages both become `NormalizedFill` objects (later also cash events, orders and positions), written by one shared function. `Page` is a batch plus the next cursor. Shared code does all database writes, so adapters stay pure and easy to test with saved fixtures.
 
 ### Exchange notes
 
@@ -93,7 +94,6 @@ Store **fills** as the universal trade record, with **cash events** beside them.
 
 | Layer             | Holds                                                       | Rule                                         |
 | ----------------- | ----------------------------------------------------------- | -------------------------------------------- |
-| Raw record        | The exchange's row or JSON, unchanged                       | Append-only, one per distinct source version |
 | Fill              | One execution: instrument, side, quantity, price, fee, time | One per exchange fill ID per connection      |
 | Cash event        | Funding, realized PnL, fee                                  | Signed amount in its settlement asset        |
 | Order (API phase) | Stops, targets and order links                              | Optional; trades never depend on it          |
@@ -112,7 +112,7 @@ Your sample has 28 fills on 2 instruments (26 BTC, 2 ANT) from Nov 23 to Nov 27,
 | `instrument_type` + `underlying` | `instruments.native_key`    | For example `perpetual_future:BTC`                             |
 | `price`, `qty`                   | `price`, `quantity`         | Parsed as exact decimals, never floats                         |
 | `trade_type`                     | `kind`                      | trade, liquidation, or settlement                              |
-| `status`                         | filter                      | Failed rows are kept raw, counted as skipped, and make no fill |
+| `status`                         | filter                      | Only `confirmed` rows import; others show as skipped in the preview and are not stored |
 | `liquidation_trigger_price`      | `liquidation_trigger_price` | Empty becomes NULL                                             |
 | not present                      | `fee`, `external_order_id`  | Stored as NULL; v1 calculations treat the fee as zero          |
 
@@ -120,11 +120,11 @@ Your file includes `perpetual_rwa_future`, although the [export documentation](h
 
 ### Rebuild check on your sample
 
-The flat-to-flat rule turns the 28 fills into 12 closed trades with no open remainder and no flips. Gross PnL totals −$26.2045, with 2 positive and 10 negative trades and with zero fees and funding, net PnL is the same. This becomes the first test fixture.
+The flat-to-flat rule turns the 28 fills into 12 closed trades with no open remainder and no flips. Gross PnL totals −$26.2045, with 2 positive and 10 negative trades and with zero fees and funding, net PnL is the same. Your real exports stay out of git, so CI uses synthetic rows with the same columns and formats.
 
 ### Rules the importer and builder follow
 
-- **Idempotency.** Upsert on connection and external ID. If a newer source changes a value, update the fill, keep both raw records and rebuild that instrument.
+- **Idempotency.** Upsert on connection and external ID. If a newer source changes a value, update the fill and rebuild that instrument. This assumes an exchange gives a fill the same ID in every export, which is not yet verified for Variational.
 - **CSV to API (I-11).** The CSV `id` and API `trade_id` look like the same identifier, but this is unverified. Check on testnet. The fallback matches instrument, side, quantity, price and time within 2 seconds, and only when exactly one candidate exists.
 - **Instrument names.** The API names markets by `symbol`. An alias table maps those to existing instruments.
 - **Ordering.** Sort by execution time, then sequence, then external ID.
@@ -135,16 +135,15 @@ The flat-to-flat rule turns the 28 fills into 12 closed trades with no open rema
 
 ## Database schema
 
-Sixteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 28 fills.
+Fourteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 28 fills.
 
 | Group       | Table                               | Purpose                                            |
 | ----------- | ----------------------------------- | -------------------------------------------------- |
 | Connections | `connections`                       | Exchange, nickname, non-secret config, soft delete |
 | Connections | `connection_credentials`            | Encrypted secrets, one row per connection          |
 | Reference   | `instruments`, `instrument_aliases` | Markets and their other names                      |
-| Ingestion   | `sync_runs`                         | Sync log and import previews (I-6)                 |
-| Ingestion   | `import_files`, `sync_cursors`      | Uploaded CSVs and API resume points                |
-| Ingestion   | `raw_records`                       | Unchanged source data (I-7)                        |
+| Ingestion   | `sync_runs`                         | Sync and import log (I-6)                          |
+| Ingestion   | `sync_cursors`                      | API resume points                                  |
 | Records     | `fills`, `cash_events`              | Normalized exchange activity                       |
 | Trades      | `trades`, `trade_fills`             | Derived position cycles and fill allocations       |
 | Journal     | `trade_journal`, `images`           | Your text, overrides and screenshots               |
@@ -206,7 +205,7 @@ CREATE TABLE sync_runs (
   connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
   method        ingest_method NOT NULL,
   status        text NOT NULL
-                CHECK (status IN ('previewed','running','succeeded','failed')),
+                CHECK (status IN ('running','succeeded','failed')),
   started_at    timestamptz NOT NULL DEFAULT now(),
   heartbeat_at  timestamptz,
   finished_at   timestamptz,
@@ -219,34 +218,12 @@ CREATE UNIQUE INDEX sync_runs_one_running ON sync_runs (connection_id)
   WHERE status = 'running';
 CREATE INDEX sync_runs_recent ON sync_runs (connection_id, started_at DESC);
 
-CREATE TABLE import_files (
-  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  sync_run_id   uuid NOT NULL REFERENCES sync_runs ON DELETE CASCADE,
-  filename      text NOT NULL,
-  file_kind     text NOT NULL,   -- 'trades' | 'transfers'
-  sha256        bytea NOT NULL,
-  content       bytea NOT NULL
-);
-
 CREATE TABLE sync_cursors (
   connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
   stream        text NOT NULL,   -- 'fills' | 'funding' | 'orders'
   cursor        jsonb NOT NULL,
   updated_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (connection_id, stream)
-);
-
-CREATE TABLE raw_records (
-  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  connection_id uuid NOT NULL REFERENCES connections ON DELETE CASCADE,
-  sync_run_id   uuid NOT NULL REFERENCES sync_runs ON DELETE CASCADE,
-  record_type   text NOT NULL,   -- 'fill' | 'cash_event' | 'order'
-  method        ingest_method NOT NULL,
-  external_id   text NOT NULL,
-  payload       jsonb NOT NULL,
-  payload_hash  bytea NOT NULL,
-  imported_at   timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (connection_id, record_type, external_id, method, payload_hash)
 );
 
 CREATE TABLE fills (
@@ -268,6 +245,7 @@ CREATE TABLE fills (
   reported_position_before numeric(38,18),
   liquidation_trigger_price numeric(38,18),
   source        ingest_method NOT NULL,  -- source of the current values
+  sync_run_id   uuid NOT NULL REFERENCES sync_runs,  -- the run that last wrote it
   created_at    timestamptz NOT NULL DEFAULT now(),
   updated_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (connection_id, external_id)
@@ -410,14 +388,13 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 
 ### Imports and sync
 
-| Method and path                  | Purpose                                                 |
-| -------------------------------- | ------------------------------------------------------- |
-| `POST /connections/{id}/imports` | Upload one trades CSV; parse and return a preview (I-8) |
-| `POST /imports/{run_id}/commit`  | Write the previewed records and rebuild trades          |
-| `DELETE /imports/{run_id}`       | Discard a preview                                       |
-| `POST /connections/{id}/sync`    | Sync now; returns 202, or 409 if running                |
-| `GET /sync-runs`                 | Sync and import log                                     |
-| `GET /sync-runs/{id}`            | Counts and errors for one run                           |
+| Method and path                    | Purpose                                                             |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `POST /connections/{id}/csv/parse` | Upload one trades CSV; return each row with a status (I-8)          |
+| `POST /connections/{id}/import`    | Import the selected fills, skipping ones already stored             |
+| `POST /connections/{id}/sync`      | Stub until API sync. Later: returns 202, or 409 if running          |
+| `GET /sync-runs`                   | Stub until API sync. Later: sync and import log                     |
+| `GET /sync-runs/{id}`              | Stub until API sync. Later: counts and errors for one run           |
 
 ### Records and trades
 
@@ -463,19 +440,32 @@ POST /api/v1/connections
 }
 ```
 
-Preview an import. The request is multipart with one `file`.
+Parse a CSV. The request is multipart with one `file`, and nothing is written. `status` is `new`, `duplicate`, `changed`, `skipped` or `invalid`.
 
 ```json
-201 Created
+200 OK
 {
-  "run_id": "b21e...",
-  "file": { "name": "export-trades.csv", "kind": "trades", "rows": 28 },
-  "fills": { "new": 28, "unchanged": 0, "changed": 0, "skipped_failed": 0 },
-  "instruments_new": ["perpetual_future:BTC", "perpetual_rwa_future:ANT"],
-  "range": ["2026-11-23T16:56:30.473Z", "2026-11-27T15:10:30.730Z"],
-  "warnings": ["Unrecognized instrument_type: perpetual_rwa_future"],
-  "errors": []
+  "items": [
+    { "line": 2, "status": "new", "message": null,
+      "fill": { "external_id": "f39d...", "side": "buy", "kind": "trade",
+        "instrument": { "native_key": "perpetual_future:BTC", "contract_type": "perpetual_future",
+          "base_asset": "BTC", "settle_asset": "USD" },
+        "quantity": "0.016", "price": "59321.93", "fee": null,
+        "liquidation_trigger_price": null, "executed_at": "2026-11-27T14:55:10.764Z" } }
+  ],
+  "counts": { "new": 1, "duplicate": 0, "changed": 0, "skipped": 0, "invalid": 0 },
+  "warnings": []
 }
+```
+
+Import the selected rows by sending their `fill` objects back. They are validated again and de-duplicated.
+
+```json
+POST /api/v1/connections/{id}/import
+{ "fills": [ { "external_id": "f39d...", "...": "the rest of the fill" } ] }
+
+200 OK
+{ "run_id": "b21e...", "added": 1, "updated": 0, "skipped": 0 }
 ```
 
 Save journal edits. A stale `version` returns 409, so a second tab cannot silently overwrite text.
@@ -586,7 +576,7 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 | ------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
 | 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first SQL scripts, login      | A push to main deploys; login works through Vercel                   |
 | 1. Connections     | Exchange registry, connection CRUD                                             | Create, rename and delete work; submitted secrets are never echoed   |
-| 2. CSV import      | Variational trades CSV parser, preview, commit, sync log                       | Your sample gives 28 fills; a second import adds 0                   |
+| 2. CSV import      | Variational CSV parser, row selection, import, import log, sync stubs          | A second import adds 0; a selected subset imports alone              |
 | 3. Trade engine    | Builder, flips, calculations, estimates, rebuild                               | Sample gives 12 closed trades; net PnL totals −$26.2045              |
 | 4. Trade API       | List, summary, details, journal, images, calendar, CSV export                  | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) |
 | 5. Web app         | Connections, import, list, calendar, details, chart                            | You can replace manual entry for a week of trades                    |
@@ -595,6 +585,8 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 | 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           |
 
 Phase 0's backend login is built; the phase stays open until the web login page ships.
+
+Phase 3's totals come from your original 28-fill export, which is not committed. Before Phase 3, provide it for a local check or agree new expected numbers for the synthetic fixture.
 
 Phase 7 depends on Variational opening its API for real accounts.
 

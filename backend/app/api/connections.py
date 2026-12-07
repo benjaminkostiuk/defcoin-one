@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from psycopg.errors import UniqueViolation
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from app.api.schemas import (
     ConnectionUpdate,
 )
 from app.core.errors import ApiError, error_responses
-from app.db.models import NICKNAME_INDEX, Connection
+from app.db.models import NICKNAME_INDEX, Connection, Fill, SyncRun
 from app.db.session import database_session
 from app.exchanges.base import ExchangeAdapter
 from app.exchanges.registry import ADAPTERS
@@ -130,8 +130,10 @@ def update_connection(
 
 
 @router.delete("/{connection_id}", status_code=204, responses=error_responses(403, 404, 503))
-def delete_connection(connection_id: UUID, request: Request) -> None:
+def delete_connection(connection_id: UUID, request: Request, erase_trades: bool = False) -> None:
+    """Hide the connection. Its imported records stay unless `erase_trades` is true."""
     with database_session(request.app.state.session_factory) as db, db.begin():
+        # This locks the row, so an import in progress finishes before anything is erased.
         deleted = db.scalar(
             update(Connection)
             .where(Connection.id == connection_id, Connection.deleted_at.is_(None))
@@ -140,3 +142,7 @@ def delete_connection(connection_id: UUID, request: Request) -> None:
         )
         if deleted is None:
             raise not_found()
+        if erase_trades:
+            # Fills first: each one points to the run that wrote it.
+            db.execute(delete(Fill).where(Fill.connection_id == connection_id))
+            db.execute(delete(SyncRun).where(SyncRun.connection_id == connection_id))

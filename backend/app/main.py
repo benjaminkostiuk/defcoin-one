@@ -6,9 +6,10 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.routing import APIRoute
 
-from app.api import auth, connections, exchanges, system
+from app.api import auth, connections, exchanges, imports, sync, system
 from app.core.auth import require_auth
 from app.core.errors import error_responses, register_error_handlers
+from app.core.limits import BodyLimitMiddleware, BodyTooLarge, handle_body_too_large
 from app.core.settings import Settings, load_settings
 from app.db.session import create_db_engine, create_session_factory
 
@@ -61,6 +62,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.login_lock = threading.Lock()
     register_error_handlers(app)
+    app.exception_handler(BodyTooLarge)(handle_body_too_large)
+    # The last middleware added runs first, so a refused body still gets the cache header.
+    app.add_middleware(BodyLimitMiddleware)
     app.middleware("http")(forbid_caching)
 
     public = APIRouter(prefix=API_PREFIX, responses=error_responses(422))
@@ -76,6 +80,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(auth.router)
     protected.include_router(exchanges.router)
     protected.include_router(connections.router)
+    protected.include_router(imports.router)
+    protected.include_router(sync.router)
     app.include_router(public)
     app.include_router(protected)
     return app
