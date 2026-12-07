@@ -1,5 +1,3 @@
-"""Compare fills with what is stored, and write them. CSV import and, later, sync use this."""
-
 from collections.abc import Sequence
 from typing import Any, Literal
 from uuid import UUID

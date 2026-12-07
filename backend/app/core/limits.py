@@ -1,8 +1,3 @@
-"""A cap on request bodies.
-
-FastAPI reads an upload before it checks who is asking, so the cap sits in front of everything.
-"""
-
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException

@@ -1,5 +1,3 @@
-"""Two stateless steps: parse a CSV, then import the fills chosen from it."""
-
 from collections import Counter
 from uuid import UUID
 
