@@ -585,7 +585,7 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 | Phase              | Delivers                                                                       | Done when                                                            |
 | ------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
 | 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first SQL scripts, login      | A push to main deploys; login works through Vercel                   |
-| 1. Connections     | Exchange registry, connection CRUD, encryption, key rotation                   | Secrets are absent from every response and log in tests              |
+| 1. Connections     | Exchange registry, connection CRUD                                             | Create, rename and delete work; submitted secrets are never echoed   |
 | 2. CSV import      | Variational trades CSV parser, preview, commit, sync log                       | Your sample gives 28 fills; a second import adds 0                   |
 | 3. Trade engine    | Builder, flips, calculations, estimates, rebuild                               | Sample gives 12 closed trades; net PnL totals −$26.2045              |
 | 4. Trade API       | List, summary, details, journal, images, calendar, CSV export                  | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) |
@@ -597,6 +597,8 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 Phase 0's backend login is built; the phase stays open until the web login page ships.
 
 Phase 7 depends on Variational opening its API for real accounts.
+
+Credential support ships with the first adapter that takes a secret (Phase 7, or Kraken in Phase 8 if it comes first): encryption, `connection_credentials`, key rotation, the credential endpoints and `POST /connections/test`. It is done when secrets are absent from every response and log in tests. `DELETE /connections/{id}` gains `erase_trades` in Phase 2.
 
 ### Formatting and type checks
 

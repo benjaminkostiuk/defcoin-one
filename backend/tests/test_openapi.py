@@ -12,4 +12,16 @@ def test_operation_ids_are_short_and_unique() -> None:
     paths = json.loads(openapi_document())["paths"]
     ids = [operation["operationId"] for path in paths.values() for operation in path.values()]
 
-    assert sorted(ids) == ["healthz", "login", "logout", "read_session", "read_status"]
+    assert sorted(ids) == [
+        "create_connection",
+        "delete_connection",
+        "healthz",
+        "list_connections",
+        "list_exchanges",
+        "login",
+        "logout",
+        "read_connection",
+        "read_session",
+        "read_status",
+        "update_connection",
+    ]

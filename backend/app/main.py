@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.routing import APIRoute
 
-from app.api import auth, system
+from app.api import auth, connections, exchanges, system
 from app.core.auth import require_auth
 from app.core.errors import error_responses, register_error_handlers
 from app.core.settings import Settings, load_settings
@@ -74,6 +74,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     protected.include_router(system.router)
     protected.include_router(auth.router)
+    protected.include_router(exchanges.router)
+    protected.include_router(connections.router)
     app.include_router(public)
     app.include_router(protected)
     return app

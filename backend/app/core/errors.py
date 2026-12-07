@@ -40,12 +40,14 @@ class ApiError(Exception):
         code: str,
         message: str,
         headers: Mapping[str, str] | None = None,
+        fields: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.headers = headers
+        self.fields = fields
 
 
 def error_response(
@@ -61,7 +63,9 @@ def error_response(
 
 
 def handle_api_error(request: Request, error: ApiError) -> JSONResponse:
-    return error_response(error.status_code, error.code, error.message, headers=error.headers)
+    return error_response(
+        error.status_code, error.code, error.message, fields=error.fields, headers=error.headers
+    )
 
 
 def handle_http_error(request: Request, error: HTTPException) -> JSONResponse:
