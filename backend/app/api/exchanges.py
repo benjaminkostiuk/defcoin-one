@@ -1,5 +1,3 @@
-"""Which exchanges can be connected, and what each one asks for (C-1)."""
-
 from typing import Literal
 
 from fastapi import APIRouter

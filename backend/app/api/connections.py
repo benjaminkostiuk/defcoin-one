@@ -1,5 +1,3 @@
-"""Create, read, update and delete connections (C-1, C-2, C-4)."""
-
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any

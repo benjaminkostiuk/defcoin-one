@@ -148,6 +148,7 @@ pnpm build
 - No logic in `__init__.py`: put classes and functions in named modules. Imports (re-exports) are fine there.
 - SQLAlchemy models use `Mapped[...]`. Every route declares a response model, tag and the shared error shape `{ "error": { "code", "message", "fields" } }`.
 - Schema changes only through a new numbered script in `backend/migrations/` (no Alembic). Never edit one that has run. Keep `app/db/models.py` in step.
+- Do not write comments at the top of files to denote their purpose referencing requirement or planning numbers.
 
 **TypeScript**
 - Biome for format and lint, `tsc` for types.
