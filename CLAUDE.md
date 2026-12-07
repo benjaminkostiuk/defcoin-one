@@ -18,7 +18,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 **Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
 
-**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding count as zero (`assume_zero_costs`).
+**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding count as zero (`assume_zero_costs`). No raw exchange records or uploaded files are kept (the raw record part of I-7).
 
 ## Stack
 
@@ -114,7 +114,7 @@ pnpm build
 - Money and quantities: `Decimal` in Python, `numeric(38,18)` in Postgres, strings in JSON. Never floats. Frontend converts to number only to draw the chart.
 - Store UTC (`timestamptz`); reject input without a zone. Display and group days in `America/New_York`, labelled ET. Never use the machine's time zone. Calendar days are `YYYY-MM-DD` strings; don't parse them with `new Date()`.
 - Missing values are blank (`NULL`, shown as a dash), never zero. The only exception is `assume_zero_costs`.
-- Imports are idempotent: upsert on `(connection_id, external_id)`. Raw records are append-only.
+- Imports are idempotent: upsert on `(connection_id, external_id)`.
 - Import and sync never write `trade_journal` or `images`. Rebuilds keep trade IDs, notes and overrides.
 
 **Trade engine**
@@ -171,7 +171,7 @@ Add tests with the feature. Priorities:
 - Idempotency and journal survival across rebuilds.
 - Security: wrong key, swapped ciphertext, log capture, unauthenticated routes.
 - ET grouping across DST; decimal precision end to end; save queue failures.
-- **Golden fixture:** sample Variational CSV gives 28 fills and 12 closed trades, net PnL −$26.2045; re-import adds 0.
+- **Golden fixture:** synthetic rows shaped like a Variational export; re-import adds 0. Real exports are never committed. Phase 3 sets the expected trades and net PnL.
 
 ## Working agreement
 

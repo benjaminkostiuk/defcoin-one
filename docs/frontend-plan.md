@@ -214,7 +214,7 @@ Nothing typed should be lost, so every edit goes through one save queue per trad
 - Secret inputs are cleared after submit and never cached or stored.
 - Offer Test before saving and Replace key (C-3), rename (C-2), and Sync now once API sync is on (I-1).
 - Delete uses an Alert Dialog with an unchecked "also erase trades" box (C-4).
-- Import: drop one or more CSVs, upload each, review the preview counts and warnings, then commit or discard (I-8, I-9).
+- Import: drop one or more CSVs and parse each (`POST /connections/{id}/csv/parse`), review rows, counts and warnings, tick the fills to import, then send them to `POST /connections/{id}/import` (I-8, I-9). `new` rows start ticked, `duplicate` rows unticked, `changed` rows are your choice, and `skipped` or `invalid` rows can't be ticked.
 
 ### Look and states
 
@@ -316,7 +316,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |---|---|---|---|
 |F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel|Phase 0|
 |F1. Chart spike|Prototype and library decision|The 9 spike checks pass|None|
-|F2. Connections and import|CRUD, CSV preview and commit, sync log, banner|Your sample imports from the browser|1, 2|
+|F2. Connections and import|CRUD, CSV parse, row selection and import, banner (sync log once its endpoints work)|Your sample imports from the browser|1, 2|
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
 |F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; a 10 MB upload passes the rewrite|4|
 |F5. Chart|Candles, fills, timeframes, drawings, RR sync|A drag updates the journal and survives reload|4|

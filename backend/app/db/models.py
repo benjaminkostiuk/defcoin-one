@@ -1,6 +1,7 @@
 """Tables, matching the scripts in backend/migrations/. The scripts create them."""
 
 from datetime import datetime
+from decimal import Decimal
 from ipaddress import IPv4Address, IPv6Address
 from typing import Any
 from uuid import UUID
@@ -8,16 +9,20 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     DateTime,
+    ForeignKey,
     Identity,
     Index,
     LargeBinary,
+    Numeric,
+    SmallInteger,
     Text,
+    UniqueConstraint,
     Uuid,
     false,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.dialects.postgresql import ENUM, INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -76,5 +81,100 @@ class Connection(Base):
             func.lower(nickname),
             unique=True,
             postgresql_where=deleted_at.is_(None),
+        ),
+    )
+
+
+# The scripts create these types, so SQLAlchemy never should.
+SIDE = ENUM("buy", "sell", name="side", create_type=False)
+FILL_KIND = ENUM("trade", "liquidation", "settlement", name="fill_kind", create_type=False)
+INGEST_METHOD = ENUM("csv", "auto", "manual", name="ingest_method", create_type=False)
+# Money and quantities: exact, never floats.
+AMOUNT = Numeric(38, 18)
+
+
+class Instrument(Base):
+    """A market on one exchange, shared by every connection to it."""
+
+    __tablename__ = "instruments"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    exchange: Mapped[str] = mapped_column(Text)
+    native_key: Mapped[str] = mapped_column(Text)
+    contract_type: Mapped[str] = mapped_column(Text)
+    base_asset: Mapped[str] = mapped_column(Text)
+    settle_asset: Mapped[str] = mapped_column(Text, server_default=text("'USD'"))
+    price_decimals: Mapped[int | None] = mapped_column(SmallInteger)
+
+    __table_args__ = (UniqueConstraint("exchange", "native_key"),)
+
+
+class SyncRun(Base):
+    """One import or sync, and what it changed."""
+
+    __tablename__ = "sync_runs"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"))
+    method: Mapped[str] = mapped_column(INGEST_METHOD)
+    status: Mapped[str] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    added: Mapped[int] = mapped_column(server_default=text("0"))
+    updated: Mapped[int] = mapped_column(server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(server_default=text("0"))
+    errors: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'"))
+
+    __table_args__ = (
+        Index(
+            "sync_runs_one_running",
+            connection_id,
+            unique=True,
+            postgresql_where=status == "running",
+        ),
+        Index("sync_runs_recent", connection_id, started_at.desc()),
+    )
+
+
+class Fill(Base):
+    """One execution. `(connection_id, external_id)` is what stops a second copy."""
+
+    __tablename__ = "fills"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"))
+    instrument_id: Mapped[UUID] = mapped_column(ForeignKey("instruments.id"))
+    external_id: Mapped[str] = mapped_column(Text)
+    external_order_id: Mapped[str | None] = mapped_column(Text)
+    side: Mapped[str] = mapped_column(SIDE)
+    quantity: Mapped[Decimal] = mapped_column(AMOUNT)
+    price: Mapped[Decimal] = mapped_column(AMOUNT)
+    fee: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    fee_asset: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(FILL_KIND, server_default=text("'trade'"))
+    liquidity: Mapped[str | None] = mapped_column(Text)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    sequence: Mapped[int | None] = mapped_column(BigInteger)
+    reported_realized_pnl: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    reported_position_before: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    liquidation_trigger_price: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    # Where the current values came from, and the run that last wrote them.
+    source: Mapped[str] = mapped_column(INGEST_METHOD)
+    sync_run_id: Mapped[UUID] = mapped_column(ForeignKey("sync_runs.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("connection_id", "external_id"),
+        Index(
+            "fills_build_order",
+            connection_id,
+            instrument_id,
+            executed_at,
+            sequence,
+            external_id,
         ),
     )

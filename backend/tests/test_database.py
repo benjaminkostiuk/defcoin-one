@@ -2,7 +2,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import UniqueConstraint, create_engine, inspect
 from sqlalchemy.dialects import postgresql
 
 from app.core.settings import Environment, load_settings
@@ -153,8 +153,22 @@ def test_models_match_the_scripts(database_url: str) -> None:
         assert scripted == modelled, name
         primary_key = inspector.get_pk_constraint(name)["constrained_columns"]
         assert primary_key == [column.name for column in table.primary_key], name
-        indexes = {index["name"] for index in inspector.get_indexes(name)}
+        # Postgres backs each unique constraint with an index; those are compared as constraints.
+        indexes = {
+            index["name"]
+            for index in inspector.get_indexes(name)
+            if "duplicates_constraint" not in index
+        }
         assert indexes == {index.name for index in table.indexes}, name
+        unique = {
+            tuple(constraint["column_names"])
+            for constraint in inspector.get_unique_constraints(name)
+        }
+        assert unique == {
+            tuple(column.name for column in constraint.columns)
+            for constraint in table.constraints
+            if isinstance(constraint, UniqueConstraint)
+        }, name
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda script: script.name)

@@ -15,19 +15,15 @@ from pydantic import (
 
 from app.core.auth import AuthMethod
 from app.core.settings import Environment
-from app.exchanges.base import Capabilities
+from app.exchanges.base import NO_CONTROL_CHARACTERS, Capabilities, NormalizedFill
 
 # The database answers in its session's time zone; the API always speaks UTC (N-1).
 UtcDatetime = Annotated[datetime, AfterValidator(lambda value: value.astimezone(UTC))]
 
-# No control characters: Postgres rejects NUL, and the rest cannot be seen.
 Nickname = Annotated[
     str,
     StringConstraints(
-        strip_whitespace=True,
-        min_length=1,
-        max_length=64,
-        pattern=r"^[^\x00-\x1f\x7f-\x9f]*$",
+        strip_whitespace=True, min_length=1, max_length=64, pattern=NO_CONTROL_CHARACTERS
     ),
 ]
 
@@ -132,3 +128,61 @@ class ConnectionResponse(BaseModel):
 
 class ConnectionList(BaseModel):
     items: list[ConnectionResponse]
+
+
+class ParsedItem(BaseModel):
+    """One CSV row. Only rows with a `fill` can be imported."""
+
+    line: int
+    status: Literal["new", "duplicate", "changed", "skipped", "invalid"]
+    fill: NormalizedFill | None
+    # Why a row was skipped or is invalid.
+    message: str | None
+
+
+class ParseCounts(BaseModel):
+    new: int
+    duplicate: int
+    changed: int
+    skipped: int
+    invalid: int
+
+
+class ParseResponse(BaseModel):
+    # In file order.
+    items: list[ParsedItem]
+    counts: ParseCounts
+    warnings: list[str]
+
+
+class ImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fills: list[NormalizedFill] = Field(min_length=1, max_length=10_000)
+
+
+class ImportResponse(BaseModel):
+    run_id: UUID
+    added: int
+    updated: int
+    # Already stored unchanged, or repeated in the request.
+    skipped: int
+
+
+class SyncRunResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    connection_id: UUID
+    method: Literal["csv", "auto", "manual"]
+    status: Literal["running", "succeeded", "failed"]
+    started_at: UtcDatetime
+    finished_at: UtcDatetime | None
+    added: int
+    updated: int
+    skipped: int
+    errors: list[str]
+
+
+class SyncRunList(BaseModel):
+    items: list[SyncRunResponse]
