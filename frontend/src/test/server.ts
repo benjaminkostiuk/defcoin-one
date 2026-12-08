@@ -9,7 +9,11 @@ export const apiError = (status: number, code: string, headers?: Record<string, 
 const SESSION = { method: "session", expires_at: "2030-01-01T00:00:00Z" };
 
 /** A small stand-in for the auth endpoints. `loggedIn` plays the part of the cookie. */
-export function fakeBackend(loggedIn: boolean, databaseStatus: "ok" | "error" = "ok") {
+export function fakeBackend(
+  loggedIn: boolean,
+  databaseStatus: "ok" | "error" = "ok",
+  imageStatus: "ok" | "error" = "ok",
+) {
   const state = { loggedIn, logins: [] as unknown[] };
   const signedIn = (body: () => Response) => () =>
     state.loggedIn ? body() : apiError(401, "unauthenticated");
@@ -23,10 +27,11 @@ export function fakeBackend(loggedIn: boolean, databaseStatus: "ok" | "error" = 
       "*/api/v1/status",
       signedIn(() =>
         HttpResponse.json({
-          status: databaseStatus === "ok" ? "ok" : "degraded",
+          status: databaseStatus === "ok" && imageStatus === "ok" ? "ok" : "degraded",
           environment: "development",
           uptime_seconds: 1,
           database: { status: databaseStatus, latency_ms: null },
+          image_storage: { status: imageStatus, latency_ms: null },
         }),
       ),
     ),

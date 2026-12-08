@@ -273,3 +273,48 @@ class CashEvent(Base):
         Index("cash_events_assign", connection_id, instrument_id, occurred_at),
         Index("cash_events_trade", trade_id),
     )
+
+
+class TradeJournal(Base):
+    """What you wrote about a trade. A rebuild only touches it when it merges trades."""
+
+    __tablename__ = "trade_journal"
+
+    # No cascade on purpose: removing a trade with a journal must fail, not lose text.
+    trade_id: Mapped[UUID] = mapped_column(ForeignKey("trades.id"), primary_key=True)
+    strategy: Mapped[str | None] = mapped_column(Text)
+    mistakes: Mapped[str | None] = mapped_column(Text)
+    went_well: Mapped[str | None] = mapped_column(Text)
+    notes_md: Mapped[str | None] = mapped_column(Text)
+    # Overrides of calculated values. Blank means automatic.
+    stop_loss: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    take_profit: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    net_pnl: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    pnl_pct: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    return_on_margin_pct: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    return_on_equity_pct: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    r_multiple: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    expected_rr: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    force_breakeven: Mapped[bool] = mapped_column(server_default=false())
+    # Another trade's journal was folded into this one.
+    merged: Mapped[bool] = mapped_column(server_default=false())
+    # Raised by every change, so a stale save is refused.
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class Image(Base):
+    """A screenshot in storage, shown in a trade's notes."""
+
+    __tablename__ = "images"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    trade_id: Mapped[UUID | None] = mapped_column(ForeignKey("trades.id", ondelete="SET NULL"))
+    object_key: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str] = mapped_column(Text)
+    byte_size: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("object_key"), Index("images_trade", trade_id))

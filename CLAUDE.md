@@ -18,7 +18,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 **Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
 
-**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding count as zero (`assume_zero_costs`). No raw exchange records or uploaded files are kept (the raw record part of I-7).
+**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. No raw exchange records or uploaded files are kept (the raw record part of I-7).
 
 ## Stack
 
@@ -59,7 +59,7 @@ backend/
     db/           SQLAlchemy models, session
     exchanges/    base.py, variational/, hyperliquid/, kraken_spot/
     ingest/       normalize, upsert, sync runner, scheduler
-    trades/       builder, calculations, estimates
+    trades/       builder, calculations, estimates, matching, rebuild
     storage/      R2 client
   migrations/     numbered SQL scripts, run by hand
   tests/fixtures/
@@ -93,6 +93,7 @@ uv run ruff format && uv run ruff check --fix
 uv run mypy
 uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test
 uv run python -m app.cli hash-password        # also: generate-api-key
+uv run python -m app.cli rebuild-trades       # needs DATABASE_URL; after changing trade math
 # database scripts: see backend/migrations/README.md
 uv run python -m app.cli export-openapi       # after any API change; commit the file
 
@@ -113,15 +114,18 @@ pnpm build
 **Data**
 - Money and quantities: `Decimal` in Python, `numeric(38,18)` in Postgres, strings in JSON. Never floats. Frontend converts to number only to draw the chart.
 - Store UTC (`timestamptz`); reject input without a zone. Display and group days in `America/New_York`, labelled ET. Never use the machine's time zone. Calendar days are `YYYY-MM-DD` strings; don't parse them with `new Date()`.
-- Missing values are blank (`NULL`, shown as a dash), never zero. The only exception is `assume_zero_costs`.
+- Missing values are blank (`NULL`, shown as a dash), never zero. The only exception is a trade's fees and funding, which are zero when there are no records.
 - Imports are idempotent: upsert on `(connection_id, external_id)`.
-- Import and sync never write `trade_journal` or `images`. Rebuilds keep trade IDs, notes and overrides.
+- Import and sync never write `trade_journal` or `images`, except that a rebuild which merges trades moves them to the surviving trade. Rebuilds keep trade IDs, notes and overrides.
 
 **Trade engine**
 - A trade is flat-to-flat, per connection and exact instrument. Positions are one-way.
 - Order fills by execution time, sequence, external ID.
 - A flipping fill is split by quantity (fee too); shares sum to the original.
+- Rebuild trades in the same transaction as any write to fills or cash events. A trade keeps its ID across rebuilds.
 - SL/TP priority: manual, exchange, estimate. Show the source.
+- Read trade values (overrides applied) only from `app/trades/view.py`, so lists, totals, calendar and export agree.
+- Open price, close price and size cannot be overridden.
 - Calculation rules live in `docs/requirements.md`; don't improvise them. Trade math is server-side (except the RR drag preview).
 
 **Architecture**
@@ -138,7 +142,7 @@ pnpm build
 - Exchange secrets: AES-256-GCM, row-bound AAD, key only in backend env. Never return, log or echo them. Request models use `SecretStr`.
 - Read-only exchange keys only. Exchange hosts are fixed in code.
 - No secrets in the repo, in `VITE_` variables or in browser storage.
-- Sanitize Markdown; no raw HTML. Validate image type by content; reject SVG; 10 MB limit.
+- Sanitize Markdown; no raw HTML. Validate image type by content; reject SVG; 8 MB limit. Screenshots are never deleted.
 - Disable `/docs` and `/openapi.json` in production.
 
 ## Code style
@@ -148,7 +152,7 @@ pnpm build
 - No logic in `__init__.py`: put classes and functions in named modules. Imports (re-exports) are fine there.
 - SQLAlchemy models use `Mapped[...]`. Every route declares a response model, tag and the shared error shape `{ "error": { "code", "message", "fields" } }`.
 - Schema changes only through a new numbered script in `backend/migrations/` (no Alembic). Never edit one that has run. Keep `app/db/models.py` in step.
-- Do not write comments at the top of files to denote their purpose referencing requirement or planning numbers.
+- Do not write comments at the top of files to denote their purpose.
 
 **TypeScript**
 - Biome for format and lint, `tsc` for types.
@@ -171,7 +175,7 @@ Add tests with the feature. Priorities:
 - Idempotency and journal survival across rebuilds.
 - Security: wrong key, swapped ciphertext, log capture, unauthenticated routes.
 - ET grouping across DST; decimal precision end to end; save queue failures.
-- **Golden fixture:** synthetic rows shaped like a Variational export; re-import adds 0. Real exports are never committed. Phase 3 sets the expected trades and net PnL.
+- **Golden fixture:** synthetic rows shaped like a Variational export; re-import adds 0. Real exports are never committed. It gives 3 closed trades with net PnL 5.2914.
 
 ## Working agreement
 

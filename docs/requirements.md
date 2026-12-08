@@ -151,8 +151,8 @@ The side panel has Trades and Connections, plus sync status and log out. Trades 
 |Direction|System|No|Long green, Short red; always show the word|
 |Status|System|No|Open or Closed|
 |Connection|System|No|Nickname|
-|Size, Duration|System|Size only||
-|Open, Close price|System|Yes|Averages|
+|Size, Duration|System|No||
+|Open, Close price|System|No|Averages|
 |Stop loss, Take profit|System or you|Yes|Table or chart|
 |Gain/Loss ($), (%)|System|Yes|Net of fees and funding|
 |Return on margin, on equity (%)|System|Yes|Blank where data is missing|

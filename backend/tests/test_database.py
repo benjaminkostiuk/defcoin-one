@@ -127,12 +127,13 @@ def test_database_url_setting(
     assert "leak-canary" not in repr(settings)
 
 
-def test_status_is_ok_with_a_real_database(database_url: str) -> None:
+def test_status_with_a_real_database(database_url: str) -> None:
     api = client(database_url, "development")
 
     body = api.get("/api/v1/status", headers=BEARER).json()
 
-    assert body["status"] == "ok"
+    # Overall it is still degraded, because no image storage is set up here.
+    assert body["status"] == "degraded"
     assert body["database"]["status"] == "ok"
     assert body["database"]["latency_ms"] >= 0
 

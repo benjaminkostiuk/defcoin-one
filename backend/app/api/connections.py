@@ -17,7 +17,15 @@ from app.api.schemas import (
     ConnectionUpdate,
 )
 from app.core.errors import ApiError, error_responses
-from app.db.models import NICKNAME_INDEX, CashEvent, Connection, Fill, SyncRun, Trade
+from app.db.models import (
+    NICKNAME_INDEX,
+    CashEvent,
+    Connection,
+    Fill,
+    SyncRun,
+    Trade,
+    TradeJournal,
+)
 from app.db.session import database_session
 from app.exchanges.base import ExchangeAdapter
 from app.exchanges.registry import ADAPTERS
@@ -143,6 +151,12 @@ def delete_connection(connection_id: UUID, request: Request, erase_trades: bool 
         if deleted is None:
             raise not_found()
         if erase_trades:
+            # Journals have no cascade, so they go first. Images are kept, detached.
+            trade_ids = select(Trade.id).where(Trade.connection_id == connection_id)
+            db.execute(
+                delete(TradeJournal).where(TradeJournal.trade_id.in_(trade_ids)),
+                execution_options={"synchronize_session": False},
+            )
             # In this order: fills and cash events point to the run that wrote them. Deleting
             # a trade also removes its links to fills.
             for table in (CashEvent, Trade, Fill, SyncRun):
