@@ -68,12 +68,18 @@ class DatabaseStatus(BaseModel):
     latency_ms: float | None = None
 
 
+class ImageStorageStatus(BaseModel):
+    status: Literal["ok", "error", "not_configured"]
+    latency_ms: float | None = None
+
+
 class StatusResponse(BaseModel):
     # "degraded" when any check below is not "ok".
     status: Literal["ok", "degraded"]
     environment: Environment
     uptime_seconds: int
     database: DatabaseStatus
+    image_storage: ImageStorageStatus
 
 
 def not_nullable(schema: dict[str, Any]) -> None:

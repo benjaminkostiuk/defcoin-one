@@ -1,8 +1,3 @@
-"""The trade list, its totals and one trade in full, all read from the same view.
-
-Trades kept from a deleted connection are included.
-"""
-
 import re
 from datetime import date
 from decimal import Decimal

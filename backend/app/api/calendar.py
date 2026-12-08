@@ -1,5 +1,3 @@
-"""Closed trades summed by the ET day they closed on (K-2, K-6)."""
-
 from collections import defaultdict
 from typing import Annotated, Any
 

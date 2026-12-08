@@ -1,5 +1,3 @@
-"""Every trade and what you wrote about it, as one CSV file (R-3)."""
-
 import csv
 import io
 from datetime import datetime

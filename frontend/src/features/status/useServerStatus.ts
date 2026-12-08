@@ -17,7 +17,7 @@ export function useServerStatus(): { state: ServerState; label: string } {
     ? "unreachable"
     : !data
       ? "checking"
-      : data.status === "ok"
+      : data.database.status === "ok"
         ? "ok"
         : "database_down";
   return { state, label: LABELS[state] };

@@ -1,9 +1,3 @@
-"""Each trade as you see it: your journal's overrides over the calculated values.
-
-Every list, total, calendar day and export reads from this one query, so they sort and add up
-on the same numbers. Nothing here is stored.
-"""
-
 from typing import Any
 
 from sqlalchemy import (
@@ -48,7 +42,7 @@ def source(manual: ColumnElement[Any], value: ColumnElement[Any]) -> ColumnEleme
 def level(
     manual: ColumnElement[Any], exchange: ColumnElement[Any], estimated: ColumnElement[Any]
 ) -> tuple[ColumnElement[Any], ColumnElement[Any]]:
-    """A stop loss or take profit, and where it came from (S-1)."""
+    """A stop loss or take profit, and where it came from."""
     return (
         func.coalesce(manual, exchange, estimated, type_=AMOUNT),
         case(

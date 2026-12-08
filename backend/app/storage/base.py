@@ -1,5 +1,3 @@
-"""What the app needs from wherever image files are kept."""
-
 from typing import Protocol
 
 
@@ -8,6 +6,10 @@ class StorageError(Exception):
 
 
 class ImageStore(Protocol):
+    def check(self) -> None:
+        """Raise StorageError unless the bucket answers to these keys. Returns quickly."""
+        ...
+
     def put(self, key: str, content: bytes, content_type: str) -> None: ...
 
     def delete(self, key: str) -> None: ...

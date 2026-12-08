@@ -390,7 +390,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `POST /auth/login`  | Check password, set session cookie                      |
 | `POST /auth/logout` | Delete the session                                      |
 | `GET /auth/session` | Report login state and expiry                           |
-| `GET /status`       | App and database state, open until login exists; later requires login and adds last sync per connection, stale and failure flags (I-5) |
+| `GET /status`       | App, database and image storage state; `degraded` when either is not `ok`, so read each check to say which. Requires login. Later adds last sync per connection, stale and failure flags (I-5) |
 | `GET /healthz`      | Liveness for App Platform                               |
 
 ### Connections
@@ -428,7 +428,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `GET /trades/summary`                  | Count, net PnL, wins, losses, win rate, total R and trades missing R, for the same filters (L-6) |
 | `GET /trades/{id}`                     | All fields, value sources, fills, cash events, images, journal                         |
 | `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |
-| `GET /strategies`                      | Earlier entries for suggestions                                                        |
+| `GET /strategies`                      | Earlier entries for suggestions; `search` returns up to 10 of the closest, typos allowed |
 | `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters |
 | `GET /trades/{id}/candles?interval=5m` (Phase 5) | Proxied public candles with source name (T-6)                                |
 | `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |

@@ -1,8 +1,7 @@
-"""Saving what you write about a trade. Nothing here rebuilds trades."""
-
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from sqlalchemy import func, select
 
 from app.api.schemas import JournalUpdate, StrategyList, TradeDetail
@@ -10,6 +9,8 @@ from app.api.trades import locked_trade, trade_detail
 from app.core.errors import ApiError, error_responses
 from app.db.models import TradeJournal
 from app.db.session import database_session
+from app.exchanges.base import NO_CONTROL_CHARACTERS
+from app.trades.suggestions import closest
 
 router = APIRouter(tags=["journal"])
 
@@ -59,8 +60,15 @@ def update_journal(trade_id: UUID, body: JournalUpdate, request: Request) -> Tra
 
 
 @router.get("/strategies", responses=error_responses(503))
-def list_strategies(request: Request) -> StrategyList:
-    """Every strategy written so far, for suggestions. Spellings differing in case are one."""
+def list_strategies(
+    request: Request,
+    search: Annotated[str | None, Query(max_length=200, pattern=NO_CONTROL_CHARACTERS)] = None,
+) -> StrategyList:
+    """Strategies written so far. Spellings differing in case are one.
+
+    Without `search`, all of them in alphabetical order. With it, up to 10 of the closest,
+    best first, allowing for typos.
+    """
     lowered = func.lower(TradeJournal.strategy)
     with database_session(request.app.state.session_factory) as db:
         items = db.scalars(
@@ -69,4 +77,7 @@ def list_strategies(request: Request) -> StrategyList:
             .group_by(lowered)
             .order_by(lowered)
         )
-        return StrategyList.model_validate({"items": list(items)})
+        names = [name for name in items if name]
+    if search and search.strip():
+        names = closest(search, names)
+    return StrategyList(items=names)

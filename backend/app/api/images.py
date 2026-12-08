@@ -1,5 +1,3 @@
-"""Pasted screenshots: checked here, kept in private storage, read through a short-lived link."""
-
 import logging
 from uuid import UUID, uuid4
 

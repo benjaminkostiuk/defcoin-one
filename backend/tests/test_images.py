@@ -38,6 +38,10 @@ class FakeStore:
         self.fails = False
         self.after_put: Callable[[], None] = lambda: None
 
+    def check(self) -> None:
+        if self.fails:
+            raise StorageError("403")
+
     def put(self, key: str, content: bytes, content_type: str) -> None:
         if self.fails:
             raise StorageError("AccessDenied")
@@ -222,6 +226,42 @@ def test_without_storage(method: str, database_url: str) -> None:
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "images_not_configured"
+
+
+@pytest.mark.parametrize(
+    ("fails", "storage", "overall"),
+    [(False, "ok", "ok"), (True, "error", "degraded"), (None, "not_configured", "degraded")],
+)
+def test_status_reports_image_storage(
+    fails: bool | None,
+    storage: str,
+    overall: str,
+    database_url: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    api = client(database_url)
+    if fails is not None:
+        store = FakeStore()
+        store.fails = fails
+        with_store(api, store)
+
+    body = get(api, "status")
+
+    assert body["status"] == overall
+    assert body["database"]["status"] == "ok"
+    assert body["image_storage"]["status"] == storage
+    assert (body["image_storage"]["latency_ms"] is not None) is (storage == "ok")
+    assert ("Image storage check failed" in caplog.text) is (storage == "error")
+
+
+def test_an_unreachable_service_fails_the_check_at_once() -> None:
+    store = R2Store("https://127.0.0.1:1", "images", "access", "secret")
+
+    with pytest.raises(StorageError) as error:
+        store.check()
+
+    assert "127.0.0.1" not in str(error.value)
+    assert store.checker.meta.config.retries["total_max_attempts"] == 1
 
 
 def test_a_signed_link_is_made_without_calling_r2() -> None:

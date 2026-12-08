@@ -1,5 +1,3 @@
-"""What happens to journal text when a rebuild merges two trades. No database involved."""
-
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime

@@ -187,7 +187,7 @@ The shell has the side panel (Trades, Connections, sync status, log out) and a b
 - Review flags are visible badges.
 - Outcome can be set to Break-even or reset (O-2).
 - v1 lists fills. The order list and the cancelled SL/TP toggle (T-1) arrive with API sync.
-- Strategy is a Combobox that suggests earlier entries and accepts new ones.
+- Strategy is a Combobox that suggests earlier entries and accepts new ones. As you type, send the text to `GET /strategies?search=` (debounced) and show its results in the order returned, without filtering them again in the browser.
 
 ### Autosave (L-7)
 

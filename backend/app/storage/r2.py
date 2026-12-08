@@ -19,6 +19,15 @@ CONFIG = Config(
     retries={"max_attempts": 3, "mode": "standard"},
 )
 
+# The status report waits for this answer, so it gives up sooner and does not retry.
+CHECK_CONFIG = CONFIG.merge(
+    Config(
+        connect_timeout=3,
+        read_timeout=3,
+        retries={"total_max_attempts": 1, "mode": "standard"},
+    )
+)
+
 
 @contextmanager
 def storage_errors() -> Iterator[None]:
@@ -36,14 +45,22 @@ class R2Store:
         self, endpoint_url: str, bucket: str, access_key_id: str, secret_access_key: str
     ) -> None:
         self.bucket = bucket
-        self.client = boto3.client(
-            "s3",
-            endpoint_url=endpoint_url,
-            aws_access_key_id=access_key_id,
-            aws_secret_access_key=secret_access_key,
-            region_name="auto",
-            config=CONFIG,
+        self.client, self.checker = (
+            boto3.client(
+                "s3",
+                endpoint_url=endpoint_url,
+                aws_access_key_id=access_key_id,
+                aws_secret_access_key=secret_access_key,
+                region_name="auto",
+                config=config,
+            )
+            for config in (CONFIG, CHECK_CONFIG)
         )
+
+    def check(self) -> None:
+        # Reads no objects, and a token limited to the bucket may ask it.
+        with storage_errors():
+            self.checker.head_bucket(Bucket=self.bucket)
 
     def put(self, key: str, content: bytes, content_type: str) -> None:
         with storage_errors():

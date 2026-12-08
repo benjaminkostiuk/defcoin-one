@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.db.models import Image, TradeJournal
 from app.trades.journal import Entry, fold
+from app.trades.suggestions import closest
 from tests.helpers import BEARER, ORIGIN, PASSWORD, client
 from tests.test_imports import connect, counts, database, send
 from tests.test_rebuild import run_rebuild, trades, wire
@@ -189,6 +190,65 @@ def test_strategies_are_listed_once(database_url: str) -> None:
     items = get(api, "strategies")["items"]
 
     assert [item.lower() for item in items] == ["breakout", "fade"]
+
+
+@pytest.mark.parametrize(
+    ("search", "names", "expected"),
+    [
+        # The whole name, its start, a later word's start, then anywhere inside.
+        (
+            "range",
+            ["Strange", "Opening range", "Range", "Range break", "fade"],
+            ["Range", "Range break", "Opening range", "Strange"],
+        ),
+        ("  OPENING   Range ", ["opening range"], ["opening range"]),
+        ("brek", ["Breakout", "fade"], ["Breakout"]),
+        ("fde", ["fade", "trend"], ["fade"]),
+        ("fdae", ["fade", "trend"], ["fade"]),
+        ("opening rnage", ["Opening range", "Closing auction"], ["Opening range"]),
+        ("rnage", ["Opening range"], ["Opening range"]),
+        # Sharing only the first two letters is not close.
+        ("tre", ["trap", "trend"], ["trend"]),
+        # Too short to guess at typos.
+        ("fd", ["fade"], []),
+        ("zzz", ["fade", "trend"], []),
+        # Nearer misses come first.
+        ("breakot", ["Breakdown", "Breakout"], ["Breakout", "Breakdown"]),
+        ("a", [f"a{number:02}" for number in range(15)], [f"a{n:02}" for n in range(10)]),
+        ("anything", [], []),
+    ],
+)
+def test_closest_names(search: str, names: list[str], expected: list[str]) -> None:
+    assert closest(search, names) == expected
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({}, ["Breakout", "fade", "Opening range"]),
+        ({"search": "  "}, ["Breakout", "fade", "Opening range"]),
+        ({"search": "brek"}, ["Breakout"]),
+        ({"search": "ran"}, ["Opening range"]),
+        ({"search": "nothing"}, []),
+    ],
+)
+def test_searching_strategies(
+    params: dict[str, str], expected: list[str], database_url: str
+) -> None:
+    api = client(database_url)
+    for number, strategy in enumerate(["Opening range", "fade", "Breakout"]):
+        add_trade(database_url, asset=f"A{number}", journal={"strategy": strategy})
+
+    assert get(api, "strategies", **params)["items"] == expected
+
+
+@pytest.mark.parametrize("search", ["x" * 201, "a\x00b"])
+def test_refused_searches(search: str, database_url: str) -> None:
+    response = client(database_url).get(
+        "/api/v1/strategies", params={"search": search}, headers=BEARER
+    )
+
+    assert response.status_code == 422
 
 
 HEADING = "Merged from the long trade"
