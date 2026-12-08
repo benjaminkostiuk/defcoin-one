@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -7,18 +8,35 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PlainSerializer,
     SecretStr,
     StrictBool,
     StringConstraints,
+    WithJsonSchema,
     field_validator,
 )
 
 from app.core.auth import AuthMethod
+from app.core.numbers import plain_decimal
 from app.core.settings import Environment
-from app.exchanges.base import NO_CONTROL_CHARACTERS, Capabilities, NormalizedFill
+from app.exchanges.base import (
+    NO_CONTROL_CHARACTERS,
+    Capabilities,
+    FillKind,
+    NormalizedFill,
+    Side,
+)
+from app.trades.types import CashKind
 
 # The database answers in its session's time zone; the API always speaks UTC (N-1).
 UtcDatetime = Annotated[datetime, AfterValidator(lambda value: value.astimezone(UTC))]
+
+# A stored amount, sent as a string.
+Amount = Annotated[
+    Decimal,
+    PlainSerializer(plain_decimal, return_type=str),
+    WithJsonSchema({"type": "string"}),
+]
 
 Nickname = Annotated[
     str,
@@ -186,3 +204,77 @@ class SyncRunResponse(BaseModel):
 
 class SyncRunList(BaseModel):
     items: list[SyncRunResponse]
+
+
+class InstrumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    exchange: str
+    native_key: str
+    contract_type: str
+    base_asset: str
+    settle_asset: str
+    price_decimals: int | None
+
+
+class InstrumentList(BaseModel):
+    items: list[InstrumentResponse]
+
+
+class FillResponse(BaseModel):
+    id: UUID
+    connection_id: UUID
+    instrument: InstrumentResponse
+    external_id: str
+    external_order_id: str | None
+    side: Side
+    kind: FillKind
+    quantity: Amount
+    price: Amount
+    # Positive means paid. Null means unknown.
+    fee: Amount | None
+    fee_asset: str | None
+    liquidity: Literal["maker", "taker"] | None
+    executed_at: UtcDatetime
+    sequence: int | None
+    reported_realized_pnl: Amount | None
+    reported_position_before: Amount | None
+    liquidation_trigger_price: Amount | None
+    source: Literal["csv", "auto", "manual"]
+    sync_run_id: UUID
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class FillList(BaseModel):
+    items: list[FillResponse]
+    # Matching the filters, across every page.
+    total: int
+    page: int
+    page_size: int
+
+
+class CashEventResponse(BaseModel):
+    id: UUID
+    connection_id: UUID
+    instrument: InstrumentResponse | None
+    external_id: str
+    kind: CashKind
+    # Negative means paid out.
+    amount: Amount
+    asset: str
+    funding_rate: Amount | None
+    occurred_at: UtcDatetime
+    trade_id: UUID | None
+    source: Literal["csv", "auto", "manual"]
+    sync_run_id: UUID
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
+
+
+class CashEventList(BaseModel):
+    items: list[CashEventResponse]
+    total: int
+    page: int
+    page_size: int

@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from uuid import UUID
 
 from sqlalchemy import insert, select, update
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import Connection, Fill, Instrument, SyncRun
 from app.exchanges.base import NormalizedFill, NormalizedInstrument
+from app.trades.rebuild import rebuild_trades
 
 Comparison = Literal["new", "duplicate", "changed"]
 
@@ -37,14 +38,20 @@ def conflicting_ids(fills: Sequence[NormalizedFill]) -> set[str]:
     return conflicts
 
 
-def stored_fills(
-    db: Session, connection_id: UUID, external_ids: set[str]
-) -> dict[str, tuple[UUID, tuple[object, ...]]]:
-    """By external ID: the row's ID, and its values in the order of `compared_values`."""
+class StoredFill(NamedTuple):
+    id: UUID
+    instrument_id: UUID
+    # In the order of `compared_values`.
+    values: tuple[object, ...]
+
+
+def stored_fills(db: Session, connection_id: UUID, external_ids: set[str]) -> dict[str, StoredFill]:
+    """By external ID."""
     rows = db.execute(
         select(
             Fill.external_id,
             Fill.id,
+            Fill.instrument_id,
             Instrument.native_key,
             Fill.side,
             Fill.kind,
@@ -57,12 +64,10 @@ def stored_fills(
         .join(Instrument, Instrument.id == Fill.instrument_id)
         .where(Fill.connection_id == connection_id, Fill.external_id.in_(external_ids))
     )
-    return {row[0]: (row[1], tuple(row[2:])) for row in rows}
+    return {row[0]: StoredFill(row[1], row[2], tuple(row[3:])) for row in rows}
 
 
-def classify(
-    fills: Sequence[NormalizedFill], stored: dict[str, tuple[UUID, tuple[object, ...]]]
-) -> list[Comparison]:
+def classify(fills: Sequence[NormalizedFill], stored: dict[str, StoredFill]) -> list[Comparison]:
     """What importing each fill would do. A repeat within `fills` counts as a duplicate."""
     seen: set[str] = set()
     labels: list[Comparison] = []
@@ -71,7 +76,7 @@ def classify(
             labels.append("duplicate")
         elif fill.external_id not in stored:
             labels.append("new")
-        elif stored[fill.external_id][1] == compared_values(fill):
+        elif stored[fill.external_id].values == compared_values(fill):
             labels.append("duplicate")
         else:
             labels.append("changed")
@@ -102,7 +107,7 @@ def instrument_ids(
 def write_fills(
     db: Session, connection: Connection, run: SyncRun, fills: Sequence[NormalizedFill]
 ) -> None:
-    """Add new fills, update changed ones, and record the counts on `run`.
+    """Add new fills, update changed ones, record the counts on `run` and rebuild trades.
 
     The caller owns the transaction, holds a lock on the connection row, has already flushed
     `run`, and has refused `conflicting_ids`.
@@ -111,6 +116,8 @@ def write_fills(
     stored = stored_fills(db, connection.id, {fill.external_id for fill in fills})
     inserts: list[dict[str, Any]] = []
     updates: list[dict[str, Any]] = []
+    # Instruments whose trades are now out of date.
+    touched: set[UUID] = set()
     for fill, label in zip(fills, classify(fills, stored), strict=True):
         if label == "duplicate":
             continue
@@ -120,10 +127,14 @@ def write_fills(
             "source": run.method,
             "sync_run_id": run.id,
         }
+        touched.add(instruments[fill.instrument.native_key])
         if label == "new":
             inserts.append({**values, "connection_id": connection.id})
         else:
-            updates.append({**values, "id": stored[fill.external_id][0]})
+            before = stored[fill.external_id]
+            # A corrected fill can leave one instrument for another.
+            touched.add(before.instrument_id)
+            updates.append({**values, "id": before.id})
     if inserts:
         db.execute(insert(Fill), inserts)
     if updates:
@@ -131,3 +142,5 @@ def write_fills(
     run.added = len(inserts)
     run.updated = len(updates)
     run.skipped = len(fills) - len(inserts) - len(updates)
+    if touched:
+        rebuild_trades(db, connection, touched)

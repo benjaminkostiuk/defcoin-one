@@ -22,7 +22,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ENUM, INET, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, ENUM, INET, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -177,4 +177,99 @@ class Fill(Base):
             sequence,
             external_id,
         ),
+    )
+
+
+class Trade(Base):
+    """One flat-to-flat position, derived from fills. A rebuild may rewrite every column."""
+
+    __tablename__ = "trades"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"))
+    instrument_id: Mapped[UUID] = mapped_column(ForeignKey("instruments.id"))
+    direction: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+    close_reason: Mapped[str | None] = mapped_column(FILL_KIND)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    max_size: Mapped[Decimal] = mapped_column(AMOUNT)
+    open_price: Mapped[Decimal] = mapped_column(AMOUNT)
+    close_price: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    open_value: Mapped[Decimal] = mapped_column(AMOUNT)
+    gross_pnl: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    # Fees are positive when paid, funding negative when paid.
+    fees: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    funding: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    net_pnl: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    exchange_stop_loss: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    exchange_take_profit: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    estimated_stop_loss: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    estimated_take_profit: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    margin_used: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    equity_at_open: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    review_flags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    recalculated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        Index("trades_closed", closed_at.desc(), postgresql_where=status == "closed"),
+        Index("trades_series", connection_id, instrument_id, opened_at),
+        Index(
+            "trades_one_open",
+            connection_id,
+            instrument_id,
+            unique=True,
+            postgresql_where=status == "open",
+        ),
+    )
+
+
+class TradeFill(Base):
+    """The part of a fill that belongs to a trade. A flipping fill has two."""
+
+    __tablename__ = "trade_fills"
+
+    trade_id: Mapped[UUID] = mapped_column(
+        ForeignKey("trades.id", ondelete="CASCADE"), primary_key=True
+    )
+    fill_id: Mapped[UUID] = mapped_column(
+        ForeignKey("fills.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(Text)
+    quantity: Mapped[Decimal] = mapped_column(AMOUNT)
+    fee: Mapped[Decimal | None] = mapped_column(AMOUNT)
+
+    __table_args__ = (Index("trade_fills_fill", fill_id),)
+
+
+class CashEvent(Base):
+    """Money that moved without a fill, such as funding or a separately reported fee."""
+
+    __tablename__ = "cash_events"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, server_default=func.gen_random_uuid())
+    connection_id: Mapped[UUID] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"))
+    instrument_id: Mapped[UUID | None] = mapped_column(ForeignKey("instruments.id"))
+    external_id: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    # Negative means paid out.
+    amount: Mapped[Decimal] = mapped_column(AMOUNT)
+    asset: Mapped[str] = mapped_column(Text)
+    funding_rate: Mapped[Decimal | None] = mapped_column(AMOUNT)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Set by the trade rebuild, from the time of the event.
+    trade_id: Mapped[UUID | None] = mapped_column(ForeignKey("trades.id", ondelete="SET NULL"))
+    source: Mapped[str] = mapped_column(INGEST_METHOD)
+    sync_run_id: Mapped[UUID] = mapped_column(ForeignKey("sync_runs.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("connection_id", "kind", "external_id"),
+        Index("cash_events_assign", connection_id, instrument_id, occurred_at),
+        Index("cash_events_trade", trade_id),
     )

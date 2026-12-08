@@ -7,19 +7,35 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.db.models import Connection
 from app.db.session import parse_database_url
 from app.exchanges.registry import ADAPTERS
+from app.exchanges.variational import VariationalAdapter
 from tests.helpers import BEARER, ORIGIN, PASSWORD, client
 
 CONNECTIONS = "/api/v1/connections"
 EXCHANGES = "/api/v1/exchanges"
 LOGIN = "/api/v1/auth/login"
 UNREACHABLE = "postgresql://someuser:leak-canary@127.0.0.1:1/postgres"
-DEFAULT_CONFIG = {"assume_zero_costs": True}
+DEFAULT_CONFIG = {"flag": True}
+
+
+class StandInConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    flag: StrictBool = Field(default=True, title="A setting")
+
+
+# No exchange has a setting yet, so config handling is tested against a stand-in that does.
+@pytest.fixture
+def with_a_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = VariationalAdapter()
+    adapter.config_model = StandInConfig
+    monkeypatch.setitem(ADAPTERS, "variational", adapter)
 
 
 def create(api: TestClient, nickname: str = "Main", **body: Any) -> Response:
@@ -51,7 +67,7 @@ def send(api: TestClient, method: str, path: str, body: str) -> Response:
     return response
 
 
-def test_exchanges_describe_their_settings() -> None:
+def test_variational_has_no_settings() -> None:
     # No database: the list comes from code, and the API key needs no session lookup.
     response = client().get(EXCHANGES, headers=BEARER)
 
@@ -68,18 +84,25 @@ def test_exchanges_describe_their_settings() -> None:
                     "orders": False,
                     "positions": False,
                 },
-                "config_fields": [
-                    {
-                        "name": "assume_zero_costs",
-                        "label": "Assume zero fees and funding",
-                        "type": "boolean",
-                        "required": False,
-                        "default": True,
-                    }
-                ],
+                "config_fields": [],
             }
         ]
     }
+
+
+@pytest.mark.usefixtures("with_a_setting")
+def test_exchanges_describe_their_settings() -> None:
+    [item] = client().get(EXCHANGES, headers=BEARER).json()["items"]
+
+    assert item["config_fields"] == [
+        {
+            "name": "flag",
+            "label": "A setting",
+            "type": "boolean",
+            "required": False,
+            "default": True,
+        }
+    ]
 
 
 @pytest.mark.parametrize("key", ADAPTERS)
@@ -101,7 +124,7 @@ def test_create_read_and_list(database_url: str) -> None:
         "id": body["id"],
         "exchange": "variational",
         "nickname": "Variational main",
-        "config": DEFAULT_CONFIG,
+        "config": {},
         "sync_enabled": False,
         "last_success_at": None,
         "created_at": body["created_at"],
@@ -110,6 +133,14 @@ def test_create_read_and_list(database_url: str) -> None:
     create(api, "Second")
     assert api.get(f"{CONNECTIONS}/{body['id']}", headers=BEARER).json() == body
     assert nicknames(api) == ["Variational main", "Second"]
+
+
+def test_the_removed_cost_setting_is_refused(database_url: str) -> None:
+    response = create(client(database_url), config={"assume_zero_costs": True})
+
+    assert response.status_code == 422
+    assert list(response.json()["error"]["fields"]) == ["config.assume_zero_costs"]
+    assert stored(database_url) == []
 
 
 def test_delete_hides_the_connection_and_keeps_the_row(database_url: str) -> None:
@@ -196,19 +227,20 @@ def test_a_connection_can_change_the_case_of_its_own_nickname(database_url: str)
 @pytest.mark.parametrize(
     ("changes", "nickname", "config"),
     [
-        ({}, "Main", {"assume_zero_costs": False}),
-        ({"nickname": "Renamed"}, "Renamed", {"assume_zero_costs": False}),
-        ({"sync_enabled": False}, "Main", {"assume_zero_costs": False}),
-        ({"config": {"assume_zero_costs": False}}, "Main", {"assume_zero_costs": False}),
+        ({}, "Main", {"flag": False}),
+        ({"nickname": "Renamed"}, "Renamed", {"flag": False}),
+        ({"sync_enabled": False}, "Main", {"flag": False}),
+        ({"config": {"flag": False}}, "Main", {"flag": False}),
         # The whole object is replaced, so a key left out returns to its default.
         ({"config": {}}, "Main", DEFAULT_CONFIG),
     ],
 )
+@pytest.mark.usefixtures("with_a_setting")
 def test_updates(
     changes: dict[str, Any], nickname: str, config: dict[str, bool], database_url: str
 ) -> None:
     api = client(database_url)
-    path = created(api, "Main", config={"assume_zero_costs": False})
+    path = created(api, "Main", config={"flag": False})
 
     response = api.patch(path, json=changes, headers=BEARER)
 
@@ -245,13 +277,14 @@ def test_updated_at_moves_only_when_something_changes(database_url: str) -> None
         ({"exchange": "variational"}, 422, "invalid_request", "exchange"),
         ({"deleted_at": None}, 422, "invalid_request", "deleted_at"),
         (
-            {"config": {"assume_zero_costs": "no"}},
+            {"config": {"flag": "no"}},
             422,
             "invalid_request",
-            "config.assume_zero_costs",
+            "config.flag",
         ),
     ],
 )
+@pytest.mark.usefixtures("with_a_setting")
 def test_refused_updates_change_nothing(
     changes: dict[str, Any], status_code: int, code: str, field: str | None, database_url: str
 ) -> None:
@@ -274,12 +307,13 @@ def test_refused_updates_change_nothing(
     [
         ({"exchange": "kraken_spot"}, "unknown_exchange", "exchange"),
         ({"exchange": "Variational"}, "unknown_exchange", "exchange"),
-        ({"config": {"assume_zero_costs": 1}}, "invalid_request", "config.assume_zero_costs"),
+        ({"config": {"flag": 1}}, "invalid_request", "config.flag"),
         ({"config": {"wallet": "0x0"}}, "invalid_request", "config.wallet"),
         ({"config": None}, "invalid_request", "config"),
         ({"sync_enabled": True}, "invalid_request", "sync_enabled"),
     ],
 )
+@pytest.mark.usefixtures("with_a_setting")
 def test_refused_creations_store_nothing(
     body: dict[str, Any], code: str, field: str, database_url: str
 ) -> None:
@@ -342,13 +376,14 @@ def test_session_writes_need_an_allowed_origin(
         {"credentials": {"api_key": "leak-canary", "api_secret": "leak-canary"}},
         {"api_secret": "leak-canary"},
         {"config": {"api_secret": "leak-canary"}},
-        {"config": {"assume_zero_costs": "leak-canary"}},
+        {"config": {"flag": "leak-canary"}},
         {"config": "leak-canary"},
         {"exchange": "leak-canary"},
         {"nickname": ["leak-canary"]},
         {"nickname": "leak-canary" * 10},
     ],
 )
+@pytest.mark.usefixtures("with_a_setting")
 def test_submitted_secrets_go_nowhere(
     extra: dict[str, Any], database_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
