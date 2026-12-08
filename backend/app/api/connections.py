@@ -17,7 +17,7 @@ from app.api.schemas import (
     ConnectionUpdate,
 )
 from app.core.errors import ApiError, error_responses
-from app.db.models import NICKNAME_INDEX, Connection, Fill, SyncRun
+from app.db.models import NICKNAME_INDEX, CashEvent, Connection, Fill, SyncRun, Trade
 from app.db.session import database_session
 from app.exchanges.base import ExchangeAdapter
 from app.exchanges.registry import ADAPTERS
@@ -143,6 +143,7 @@ def delete_connection(connection_id: UUID, request: Request, erase_trades: bool 
         if deleted is None:
             raise not_found()
         if erase_trades:
-            # Fills first: each one points to the run that wrote it.
-            db.execute(delete(Fill).where(Fill.connection_id == connection_id))
-            db.execute(delete(SyncRun).where(SyncRun.connection_id == connection_id))
+            # In this order: fills and cash events point to the run that wrote them. Deleting
+            # a trade also removes its links to fills.
+            for table in (CashEvent, Trade, Fill, SyncRun):
+                db.execute(delete(table).where(table.connection_id == connection_id))
