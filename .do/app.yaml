@@ -43,6 +43,22 @@ services:
         value: "${API_KEY_HASH}"
         type: SECRET
         scope: RUN_TIME
+      - key: R2_ENDPOINT_URL
+        value: "${R2_ENDPOINT_URL}"
+        type: SECRET
+        scope: RUN_TIME
+      - key: R2_IMAGES_BUCKET
+        value: "${R2_IMAGES_BUCKET}"
+        type: SECRET
+        scope: RUN_TIME
+      - key: R2_IMAGES_ACCESS_KEY_ID
+        value: "${R2_IMAGES_ACCESS_KEY_ID}"
+        type: SECRET
+        scope: RUN_TIME
+      - key: R2_IMAGES_SECRET_ACCESS_KEY
+        value: "${R2_IMAGES_SECRET_ACCESS_KEY}"
+        type: SECRET
+        scope: RUN_TIME
 
 ingress:
   rules:

@@ -6,12 +6,26 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.routing import APIRoute
 
-from app.api import auth, connections, exchanges, imports, records, sync, system
+from app.api import (
+    auth,
+    calendar,
+    connections,
+    exchanges,
+    export,
+    images,
+    imports,
+    journal,
+    records,
+    sync,
+    system,
+    trades,
+)
 from app.core.auth import require_auth
 from app.core.errors import error_responses, register_error_handlers
 from app.core.limits import BodyLimitMiddleware, BodyTooLarge, handle_body_too_large
 from app.core.settings import Settings, load_settings
 from app.db.session import create_db_engine, create_session_factory
+from app.storage.r2 import R2Store
 
 API_PREFIX = "/api/v1"
 
@@ -38,6 +52,23 @@ async def forbid_caching(
     return response
 
 
+def create_image_store(settings: Settings) -> R2Store | None:
+    # The settings are all set or all unset.
+    if (
+        settings.r2_endpoint_url is None
+        or settings.r2_images_bucket is None
+        or settings.r2_images_access_key_id is None
+        or settings.r2_images_secret_access_key is None
+    ):
+        return None
+    return R2Store(
+        settings.r2_endpoint_url,
+        settings.r2_images_bucket,
+        settings.r2_images_access_key_id.get_secret_value(),
+        settings.r2_images_secret_access_key.get_secret_value(),
+    )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
     dev = settings.environment == "development"
@@ -61,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         create_session_factory(app.state.db_engine) if app.state.db_engine else None
     )
     app.state.login_lock = threading.Lock()
+    app.state.image_store = create_image_store(settings)
     register_error_handlers(app)
     app.exception_handler(BodyTooLarge)(handle_body_too_large)
     # The last middleware added runs first, so a refused body still gets the cache header.
@@ -83,6 +115,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(imports.router)
     protected.include_router(sync.router)
     protected.include_router(records.router)
+    protected.include_router(trades.router)
+    protected.include_router(journal.router)
+    protected.include_router(calendar.router)
+    protected.include_router(images.router)
+    protected.include_router(export.router)
     app.include_router(public)
     app.include_router(protected)
     return app

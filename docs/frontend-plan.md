@@ -182,7 +182,9 @@ The shell has the side panel (Trades, Connections, sync status, log out) and a b
 
 - Layout: header with result and outcome, chart, then fields and journal, then fills.
 - Each overridable field shows its source (Manual, Exchange, Estimated) and "Reset to automatic".
-- Provisional PnL and review flags are visible badges.
+- Open price, close price and size are read-only. Net PnL, %, returns and R can be overridden only on closed trades.
+- A trade flagged `merged_journals` needs a "reviewed" action, which sends `merged_journals_reviewed: true`.
+- Review flags are visible badges.
 - Outcome can be set to Break-even or reset (O-2).
 - v1 lists fills. The order list and the cancelled SL/TP toggle (T-1) arrive with API sync.
 - Strategy is a Combobox that suggests earlier entries and accepts new ones.
@@ -192,7 +194,7 @@ The shell has the side panel (Trades, Connections, sync status, log out) and a b
 Nothing typed should be lost, so every edit goes through one save queue per trade.
 
 - Debounce text (about 1 second); save numbers on blur or Enter, and chart edits on release.
-- Send one request at a time, because each save raises `version`. Merge edits made while one is in flight.
+- Send one request at a time, because each save raises `version` (0 before the first save). Merge edits made while one is in flight. Each save returns the recalculated trade.
 - Show Saving, Saved or Failed. Retry network errors.
 - Keep an unsent draft in `localStorage` until the server confirms it; clear drafts on logout.
 - On a 409 conflict, show both versions and let you choose.
@@ -203,7 +205,7 @@ Nothing typed should be lost, so every edit goes through one save queue per trad
 
 - [Tiptap](https://tiptap.dev/blog/release-notes/introducing-bidirectional-markdown-support-in-tiptap) with its official `@tiptap/markdown` extension, matching the backend's `notes_md`. Enable only headings, lists, bold, italic, links and images.
 - On paste: show a placeholder, upload to `POST /trades/{id}/images`, then insert `/api/v1/images/{id}`. Never store base64 or temporary R2 URLs.
-- Check the 10 MB limit and file type before upload.
+- Check the 8 MB limit (8,000,000 bytes) and file type (PNG, JPEG, GIF, WebP) before upload.
 - Click an image to enlarge it in a Dialog.
 - Disable raw HTML and allow only `http`, `https` and `mailto` links.
 - Add a test that saving and reloading Markdown changes nothing.
@@ -246,9 +248,9 @@ flowchart LR
 - A route guard calls `GET /auth/session`. Any 401 sends you to login and returns you afterwards, keeping drafts.
 - The session cookie is HttpOnly; the app stores no password, token or exchange secret (A-2, A-4). No secret goes into a `VITE_` variable.
 - `vercel.json` needs the `/api` rewrite first, then the single-page fallback.
-- The Content Security Policy is set in `vercel.json`, and `pnpm preview` sends the same headers. `img-src` must also allow the R2 host once images arrive, because image requests redirect there.
+- The Content Security Policy is set in `vercel.json`, and `pnpm preview` sends the same headers. `img-src` must also allow the R2 host (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), because image requests redirect there. Not added yet, so pasted images will not display until it is.
 - Send `Cache-Control: no-store` on API responses so the Vercel CDN keeps no private data.
-- Vercel [times out proxied requests at 120 seconds](https://vercel.com/docs/limits). Test a 10 MB image upload through the rewrite in phase F0; I did not confirm a body size limit.
+- Vercel [times out proxied requests at 120 seconds](https://vercel.com/docs/limits). Test an image upload close to 8 MB through the rewrite; I did not confirm a body size limit.
 - **Decided:** no preview deployments. GitHub Actions deploys production after approval, and Vercel's Git deploys are off (`git.deploymentEnabled`).
 - Local development uses the Vite proxy. The backend must accept the local origin in development.
 
@@ -303,7 +305,7 @@ frontend/
 |`GET /trades/{id}/candles`|Use Coinbase; accept `from` and `to`; split requests, trim extras and build 4h; return source, product, market type and available intervals, or a clear "unsupported instrument" result|
 |Instruments|Store an explicit Coinbase product mapping|
 |`PATCH /trades/{id}/journal`|Return the full recalculated trade and new `version`|
-|`GET /trades/{id}`|Include price precision (with a fallback when unknown), value sources, provisional flag, review flags, close reason, and the TP derived from Expected RR|
+|`GET /trades/{id}`|Include price precision (with a fallback when unknown), value sources, review flags, close reason, and the TP derived from Expected RR|
 |`GET /calendar`|Per day: net PnL, R, trade count, wins, losses, break-evens, count missing R|
 |`GET /exchanges`|Field type, label, secret flag and required flag for each credential|
 |Images|`GET /images/{id}` must work as an image source with the session cookie|
@@ -318,8 +320,8 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |F1. Chart spike|Prototype and library decision|The 9 spike checks pass|None|
 |F2. Connections and import|CRUD, CSV parse, row selection and import, banner (sync log once its endpoints work)|Your sample imports from the browser|1, 2|
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
-|F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; a 10 MB upload passes the rewrite|4|
-|F5. Chart|Candles, fills, timeframes, drawings, RR sync|A drag updates the journal and survives reload|4|
+|F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
+|F5. Chart|Candles, fills, timeframes, drawings, RR sync|A drag updates the journal and survives reload|4, 5 (candles)|
 |F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
 

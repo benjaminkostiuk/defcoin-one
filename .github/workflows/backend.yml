@@ -89,8 +89,13 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           APP_PASSWORD_HASH: ${{ secrets.APP_PASSWORD_HASH }}
           API_KEY_HASH: ${{ secrets.API_KEY_HASH }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_IMAGES_BUCKET: ${{ secrets.R2_IMAGES_BUCKET }}
+          R2_IMAGES_ACCESS_KEY_ID: ${{ secrets.R2_IMAGES_ACCESS_KEY_ID }}
+          R2_IMAGES_SECRET_ACCESS_KEY: ${{ secrets.R2_IMAGES_SECRET_ACCESS_KEY }}
         run: |
-          for name in DATABASE_URL APP_PASSWORD_HASH API_KEY_HASH; do
+          for name in DATABASE_URL APP_PASSWORD_HASH API_KEY_HASH \
+            R2_ENDPOINT_URL R2_IMAGES_BUCKET R2_IMAGES_ACCESS_KEY_ID R2_IMAGES_SECRET_ACCESS_KEY; do
             test -n "${!name}" || {
               echo "::error::Set the $name secret on the production environment."
               exit 1
@@ -115,5 +120,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           APP_PASSWORD_HASH: ${{ secrets.APP_PASSWORD_HASH }}
           API_KEY_HASH: ${{ secrets.API_KEY_HASH }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_IMAGES_BUCKET: ${{ secrets.R2_IMAGES_BUCKET }}
+          R2_IMAGES_ACCESS_KEY_ID: ${{ secrets.R2_IMAGES_ACCESS_KEY_ID }}
+          R2_IMAGES_SECRET_ACCESS_KEY: ${{ secrets.R2_IMAGES_SECRET_ACCESS_KEY }}
         with:
           token: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}

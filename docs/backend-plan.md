@@ -1,6 +1,6 @@
 ## Overview
 
-Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covers Variational CSV import; Variational, Hyperliquid and Kraken API sync plug in later as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01. It also keeps no raw exchange records, a departure from I-7.
+Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covers Variational CSV import; Variational, Hyperliquid and Kraken API sync plug in later as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01. With no cost records, fees and funding are zero and net PnL is never marked provisional. It also keeps no raw exchange records, a departure from I-7.
 
 
 | Decision            | Choice                                                                                                     |
@@ -38,7 +38,7 @@ backend/
     db/           SQLAlchemy models, session
     exchanges/    base.py, variational/, hyperliquid/, kraken_spot/
     ingest/       normalize, upsert, sync runner, scheduler
-    trades/       builder, calculations, estimates
+    trades/       builder, calculations, estimates, matching, rebuild
     storage/      R2 client
   migrations/     numbered SQL scripts, run by hand
   tests/fixtures/
@@ -61,8 +61,8 @@ A connection is one account on one exchange, and each exchange is a code adapter
 | Secret fields | None for CSV. API: Ed25519 signing key | None                     | API secret                               |
 | Other fields  | API key (public)                       | Wallet address           | API key (public)                         |
 | Fill ID       | CSV `id`, API `trade_id`               | `tid`                    | `txid`                                   |
-| Fee           | Assumed zero in v1                     | On each fill             | On each fill, in quote currency          |
-| Funding       | Assumed zero in v1                     | `userFunding`            | None (spot)                              |
+| Fee           | None in the CSV, so zero               | On each fill             | On each fill, in quote currency          |
+| Funding       | Not imported, so zero                  | `userFunding`            | None (spot)                              |
 | History limit | CSV: 365 days, 10,000 rows             | 10,000 most recent fills | Not documented; up to 100 fills per page |
 
 ### Adapter contract
@@ -102,7 +102,7 @@ Store **fills** as the universal trade record, with **cash events** beside them.
 
 ### Variational trade export mapping
 
-Your sample has 28 fills on 2 instruments (26 BTC, 2 ANT) from Nov 23 to Nov 27, 2026 UTC. All are confirmed trades.
+Your sample has 18 fills, all BTC `perpetual_future`, from Dec 2 to Dec 7, 2026 UTC. All are confirmed trades.
 
 | CSV column                       | Stored as                   | Handling                                                       |
 | -------------------------------- | --------------------------- | -------------------------------------------------------------- |
@@ -114,13 +114,13 @@ Your sample has 28 fills on 2 instruments (26 BTC, 2 ANT) from Nov 23 to Nov 27,
 | `trade_type`                     | `kind`                      | trade, liquidation, or settlement                              |
 | `status`                         | filter                      | Only `confirmed` rows import; others show as skipped in the preview and are not stored |
 | `liquidation_trigger_price`      | `liquidation_trigger_price` | Empty becomes NULL                                             |
-| not present                      | `fee`, `external_order_id`  | Stored as NULL; v1 calculations treat the fee as zero          |
+| not present                      | `fee`, `external_order_id`  | Stored as NULL; an unknown fee adds nothing to a trade's fees  |
 
-Your file includes `perpetual_rwa_future`, although the [export documentation](https://docs.variational.io/technical-documentation/trade-and-transfer-history.md) says the type is always a perpetual future. So contract type is stored as open text, and an unknown value imports with a warning.
+An earlier export included `perpetual_rwa_future`, although the [export documentation](https://docs.variational.io/technical-documentation/trade-and-transfer-history.md) says the type is always a perpetual future. So contract type is stored as open text, and an unknown value imports with a warning.
 
 ### Rebuild check on your sample
 
-The flat-to-flat rule turns the 28 fills into 12 closed trades with no open remainder and no flips. Gross PnL totals −$26.2045, with 2 positive and 10 negative trades and with zero fees and funding, net PnL is the same. Your real exports stay out of git, so CI uses synthetic rows with the same columns and formats.
+The flat-to-flat rule turns the 18 fills into 6 closed short trades with no open remainder and no flips. Gross PnL totals +$10.19304751, with 2 positive and 4 negative trades, and with no cost records net PnL is the same. Your real exports stay out of git, so CI uses synthetic rows with the same columns and formats (3 closed trades, net PnL 5.2914).
 
 ### Rules the importer and builder follow
 
@@ -129,13 +129,28 @@ The flat-to-flat rule turns the 28 fills into 12 closed trades with no open rema
 - **Instrument names.** The API names markets by `symbol`. An alias table maps those to existing instruments.
 - **Ordering.** Sort by execution time, then sequence, then external ID.
 - **Flips.** `trade_fills` links fills to trades by quantity, on every exchange. When a fill exceeds the open position, the matching part closes that trade and the excess opens a new one in the opposite direction. Any fee is split by quantity, each trade's prices and PnL use only its share, and the shares always add up to the original fill.
-- **Stable journals.** A rebuild matches new trades to old ones by shared fills and their open or close role (a split fill belongs to two trades) and keeps the trade ID. If two merge, their notes are joined and the trade is flagged.
-- **Funding.** API exchanges only, later. Each funding event is attached to the trade open on that instrument at that time. Unassigned events are listed for review.
-- **Variational PnL.** For a closed trade, gross PnL is total sell value minus total buy value, from fills alone. An `assume_zero_costs` connection setting counts fees and funding as zero, so net PnL equals gross PnL and is not marked provisional. It can differ from Variational's balance by any real funding or fees; you can override net PnL on a trade.
+- **Stable trade IDs.** A rebuild matches new trades to stored ones, one to one, by shared (fill, open or close role) pairs and then by shared fills, so a trade keeps its ID. A split fill belongs to two trades. A trade merged away has an *heir*, the new trade that took most of its fills.
+- **Stable journals.** When trades merge, the images move to the heir, the text is appended to the heir's under a line naming the merged trade, and the overrides are written into the notes without being applied. The heir is flagged `merged_journals` until reviewed, and its journal `version` goes up. `trade_journal` has no cascade, so a missed case fails instead of deleting text.
+- **Fees and funding.** `fees` (positive = paid) is the fee shares on a trade's fills plus its `fee` cash events. `funding` (negative = paid) is its `funding` events. Open trades show the totals so far. No records means zero. An adapter reports each fee on the fill or as an event, never both. `realized_pnl` events are not used, since gross PnL comes from fills.
+- **Assigning cash events.** A fee or funding event goes to the trade open on that instrument at that time, both ends included; at a flip, to the closing trade. An event with no such trade, no instrument or an asset other than the settle asset is left unassigned.
+- **Review flags.** `incomplete_history` when a liquidation or settlement fill opens or adds to a position. A CSV reports no position size, so other history that starts mid-position cannot be detected.
+- **PnL.** For a closed trade, gross PnL is total sell value minus total buy value, and net PnL is gross + funding − fees. v1 imports no costs for Variational, so net PnL can differ from its balance by any real funding or fees; you can override net PnL on a trade.
+
+### When trades are rebuilt
+
+A rebuild runs **in the same transaction as the change that causes it**, so records and trades are never out of step. It replays each affected instrument from its first fill.
+
+| Event | What is rebuilt |
+|---|---|
+| Import or sync adds or changes fills | The instruments touched |
+| Sync writes fee or funding events (later) | Their instruments |
+| `python -m app.cli rebuild-trades`, run by hand | Everything: after deploying a change to the builder or calculations |
+
+CSV parse, an all-duplicate import, connection edits and journal edits rebuild nothing.
 
 ## Database schema
 
-Fourteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 28 fills.
+Fourteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 18 fills.
 
 | Group       | Table                               | Purpose                                            |
 | ----------- | ----------------------------------- | -------------------------------------------------- |
@@ -151,9 +166,13 @@ Fourteen tables cover v1 and API fills. Each phase adds the ones it needs as a s
 
 **Conventions:** money and quantities are `numeric(38,18)` (N-2), times are `timestamptz` in UTC (N-1), and ET is applied in queries. `orders` and `open_positions` tables arrive with API sync.
 
-**Effective values:** a `trade_view` returns your journal override when present, else the computed value. Stop loss and take profit resolve as manual, then exchange, then estimate (S-1), with a source label. Return percentages, R, expected RR and outcome are calculated there or in one shared service function, so lists sort on what you see.
+**Effective values:** one query (`app/trades/view.py`, not a database view) returns your journal override when present, else the computed value. The list, totals, details, calendar and export all read it. Stop loss and take profit resolve as manual, then exchange, then estimate (S-1), with a source label.
 
-**Deletes:** removing a connection sets `deleted_at` and deletes its credential row. Erasing trades is an explicit, ordered delete in one transaction, journals first.
+- Initial risk, R and expected RR use a stop only when it is on the loss side of entry. Expected RR also needs the take profit on the profit side.
+- Net PnL, %, returns, R and outcome exist only for closed trades, and only closed trades accept overrides of them.
+- Open price, close price and size cannot be overridden. Estimated stop and target follow the computed net PnL, not an override.
+
+**Deletes:** removing a connection sets `deleted_at` and deletes its credential row. Erasing trades is an explicit, ordered delete in one transaction, journals first. Images are kept, detached from any trade, and nothing deletes their files.
 
 ```sql
 CREATE TYPE side AS ENUM ('buy','sell');
@@ -270,7 +289,6 @@ CREATE TABLE trades (
   fees          numeric(38,18),
   funding       numeric(38,18),
   net_pnl       numeric(38,18),
-  pnl_provisional boolean NOT NULL DEFAULT true,
   exchange_stop_loss    numeric(38,18),
   exchange_take_profit  numeric(38,18),
   estimated_stop_loss   numeric(38,18),
@@ -301,9 +319,7 @@ CREATE TABLE trade_journal (
   mistakes      text,
   went_well     text,
   notes_md      text,
-  open_price    numeric(38,18),  -- numeric columns below are your overrides
-  close_price   numeric(38,18),
-  stop_loss     numeric(38,18),
+  stop_loss     numeric(38,18),  -- numeric columns here are your overrides
   take_profit   numeric(38,18),
   net_pnl       numeric(38,18),
   pnl_pct       numeric(38,18),
@@ -312,6 +328,7 @@ CREATE TABLE trade_journal (
   r_multiple    numeric(38,18),
   expected_rr   numeric(38,18),
   force_breakeven boolean NOT NULL DEFAULT false,
+  merged        boolean NOT NULL DEFAULT false,  -- another journal was folded in
   version       integer NOT NULL DEFAULT 1,
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
@@ -329,6 +346,9 @@ CREATE TABLE cash_events (
   occurred_at   timestamptz NOT NULL,
   trade_id      uuid REFERENCES trades ON DELETE SET NULL,
   source        ingest_method NOT NULL,
+  sync_run_id   uuid NOT NULL REFERENCES sync_runs,  -- the run that last wrote it
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now(),
   UNIQUE (connection_id, kind, external_id)
 );
 CREATE INDEX cash_events_assign
@@ -343,6 +363,7 @@ CREATE TABLE images (
   byte_size     integer NOT NULL,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX images_trade ON images (trade_id);
 
 CREATE TABLE sessions (
   token_hash    bytea PRIMARY KEY,  -- SHA-256 of the cookie token
@@ -400,19 +421,27 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 
 | Method and path                        | Purpose                                                                                |
 | -------------------------------------- | -------------------------------------------------------------------------------------- |
-| `GET /fills`                           | Filter by connection, instrument, time, unmatched                                      |
-| `GET /cash-events` (later)             | Filter by kind, trade, unassigned                                                      |
+| `GET /fills`                           | Filter by connection, instrument, `from`, `to`, `unmatched`; paged, newest first       |
+| `GET /cash-events`                     | Also by kind, trade and `unassigned`; paged. Empty until something imports events      |
 | `GET /instruments`                     | Markets seen so far                                                                    |
-| `GET /trades`                          | Status, date range, asset, direction, strategy, connection; sort and page (L-3 to L-5) |
-| `GET /trades/summary`                  | Count, net PnL, win rate, total R for the same filters (L-6)                           |
-| `GET /trades/{id}`                     | All fields, value sources, fills, cash events, journal                                 |
+| `GET /trades`                          | `status`, `connection_id`, `instrument_id`, `direction`, `strategy`, `date_field`, `from_date`, `to_date`; `sort`, `order`, paged (L-3 to L-5) |
+| `GET /trades/summary`                  | Count, net PnL, wins, losses, win rate, total R and trades missing R, for the same filters (L-6) |
+| `GET /trades/{id}`                     | All fields, value sources, fills, cash events, images, journal                         |
 | `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |
 | `GET /strategies`                      | Earlier entries for suggestions                                                        |
-| `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R flags (K-2 to K-5)                      |
-| `GET /trades/{id}/candles?interval=5m` | Proxied public candles with source name (T-6)                                          |
-| `POST /trades/{id}/images`             | Upload a pasted image, 10 MB limit                                                     |
+| `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters |
+| `GET /trades/{id}/candles?interval=5m` (Phase 5) | Proxied public candles with source name (T-6)                                |
+| `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |
 | `GET /images/{id}`                     | Check login, redirect to a short-lived R2 URL (A-7)                                    |
 | `GET /export/trades.csv`               | All trades and journal fields (R-3)                                                    |
+
+`from_date` and `to_date` are ET days, both included. Sorting puts blanks last in either direction; the default is newest closed first.
+
+### Journal and images
+
+- **Saving.** `PATCH` sends `version` (0 before the first save) and any fields. Left out keeps, `null` resets. A stale version is 409 `journal_conflict`.
+- **Images in notes.** Notes are Markdown, and an image is `![screenshot](/api/v1/images/{id})`. The browser requests that address with the session cookie and is redirected to an R2 link that lasts 5 minutes. R2 addresses are never stored.
+- **Settings.** `R2_ENDPOINT_URL` (no bucket in the path), `R2_IMAGES_BUCKET`, `R2_IMAGES_ACCESS_KEY_ID` (the token's ID, 32 characters) and `R2_IMAGES_SECRET_ACCESS_KEY` (SHA-256 of the token value). All four or none. Production reads them from the `production` GitHub environment's secrets.
 
 ### Key payloads
 
@@ -563,7 +592,7 @@ def seal(secrets: dict, conn_id: str, exchange: str) -> Sealed:
 | Script key (A-4)    | Bearer token, hash in the environment, never sent to the front end                                        |
 | Transport (A-5)     | HTTPS to Vercel and the backend; Postgres with `sslmode=verify-full`                                      |
 | Database role       | The app role reads and writes rows only; schema scripts are run by hand with a role that can create tables |
-| Images              | Private bucket; R2 token limited to that bucket; check file type by content, reject SVG                   |
+| Images              | Private bucket; R2 token limited to that bucket; check file type by content, reject SVG; 8 MB limit       |
 | Notes               | Sanitize rendered Markdown                                                                                |
 
 **Limit of this design:** anyone who controls the running backend can decrypt the keys. Read-only exchange keys are what keep that from moving funds. Accepted for v1: the database stays publicly addressable. To close that later, add the [dedicated egress IP](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md) and an [IP restriction](https://planetscale.com/docs/postgres/connecting/ip-restrictions.md).
@@ -577,16 +606,16 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 | 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first SQL scripts, login      | A push to main deploys; login works through Vercel                   |
 | 1. Connections     | Exchange registry, connection CRUD                                             | Create, rename and delete work; submitted secrets are never echoed   |
 | 2. CSV import      | Variational CSV parser, row selection, import, import log, sync stubs          | A second import adds 0; a selected subset imports alone              |
-| 3. Trade engine    | Builder, flips, calculations, estimates, rebuild                               | Sample gives 12 closed trades; net PnL totals −$26.2045              |
-| 4. Trade API       | List, summary, details, journal, images, calendar, CSV export                  | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) |
-| 5. Web app         | Connections, import, list, calendar, details, chart                            | You can replace manual entry for a week of trades                    |
+| 3. Trade engine    | Builder, flips, fees and funding, estimates, rebuild; fill, cash event and instrument reads | Your export gives 6 closed trades; net PnL totals +$10.19304751 |
+| 4. Trade API       | Journal table, list, summary, details, R and outcome, images, calendar, CSV export | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) |
+| 5. Web app         | Connections, import, list, calendar, details, chart and its candles endpoint   | You can replace manual entry for a week of trades                    |
 | 6. Hardening       | Daily backups, restore drill, stale-data banner                                | A restore into a new database branch passes checks                   |
-| 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, funding assignment | No duplicates against CSV history                                    |
+| 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, cash event import  | No duplicates against CSV history                                    |
 | 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           |
 
 Phase 0's backend login is built; the phase stays open until the web login page ships.
 
-Phase 3's totals come from your original 28-fill export, which is not committed. Before Phase 3, provide it for a local check or agree new expected numbers for the synthetic fixture.
+Phase 3's totals come from your 18-fill export, which is not committed.
 
 Phase 7 depends on Variational opening its API for real accounts.
 
@@ -647,7 +676,7 @@ PlanetScale's default 2-day retention is short. The backend scheduler runs a dai
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Variational API stays testnet-only or changes         | CSV remains fully supported                                                                      |
 | CSV and API IDs differ                                | Fallback matching, with ambiguous cases flagged                                                  |
-| Export caps leave a gap in history                    | Flag trades whose rebuilt position does not return to flat as expected; accept overlapping files |
+| Export caps leave a gap in history                    | Accept overlapping files; flag forced closes that grow a position. Other gaps show as odd trades |
 | Hyperliquid drops fills past 10,000                   | Connect early; import older history another way if needed                                        |
 | Single 512 MiB instance or single-node database fails | Brief downtime is acceptable; restore from backups                                               |
 | Chart library lacks drawing or risk-reward tools      | Run a short Lightweight Charts spike at the start of Phase 5                                     |

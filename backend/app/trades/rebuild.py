@@ -10,8 +10,18 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.models import CashEvent, Connection, Fill, Instrument, Trade, TradeFill
+from app.db.models import (
+    CashEvent,
+    Connection,
+    Fill,
+    Image,
+    Instrument,
+    Trade,
+    TradeFill,
+    TradeJournal,
+)
 from app.trades.builder import build_trades
+from app.trades.journal import OVERRIDE_LABELS, Entry, fold, merged_heading
 from app.trades.matching import Footprint, match_trades
 from app.trades.types import BuildEvent, BuildFill, BuiltTrade, CashKind, Role
 
@@ -38,6 +48,50 @@ def load_fills(
     for instrument_id, *values in rows:
         fills[instrument_id].append(BuildFill(*values))
     return fills
+
+
+def entry_of(journal: TradeJournal) -> Entry:
+    return Entry(
+        strategy=journal.strategy,
+        mistakes=journal.mistakes,
+        went_well=journal.went_well,
+        notes_md=journal.notes_md,
+        overrides={
+            name: value for name in OVERRIDE_LABELS if (value := getattr(journal, name)) is not None
+        },
+        force_breakeven=journal.force_breakeven,
+    )
+
+
+def hand_over(db: Session, gone_id: UUID, heir_id: UUID | None, heading: str) -> None:
+    """Give a merged trade's images and journal to its heir, before the trade is removed.
+
+    With no heir, a journal that holds anything stays, so removing its trade fails.
+    """
+    if heir_id is not None:
+        db.execute(update(Image).where(Image.trade_id == gone_id).values(trade_id=heir_id))
+    journal = db.get(TradeJournal, gone_id)
+    if journal is None:
+        return
+    gone = entry_of(journal)
+    if not gone.empty:
+        if heir_id is None:
+            return
+        heir = db.get(TradeJournal, heir_id)
+        if heir is None:
+            heir = TradeJournal(trade_id=heir_id, force_breakeven=False, version=1)
+            db.add(heir)
+        else:
+            # An open editor holds the old text, so its next save must be refused.
+            heir.version += 1
+        folded = fold(entry_of(heir), gone, heading)
+        heir.strategy = folded.strategy
+        heir.mistakes = folded.mistakes
+        heir.went_well = folded.went_well
+        heir.notes_md = folded.notes_md
+        heir.merged = True
+    db.delete(journal)
+    db.flush()
 
 
 def rebuild_trades(db: Session, connection: Connection, instrument_ids: Collection[UUID]) -> None:
@@ -71,7 +125,9 @@ def rebuild_trades(db: Session, connection: Connection, instrument_ids: Collecti
         assigned_before[row.id] = row.trade_id
 
     old = db.execute(
-        select(Trade.id, Trade.opened_at).where(*in_scope).order_by(Trade.opened_at, Trade.id)
+        select(Trade.id, Trade.opened_at, Trade.direction)
+        .where(*in_scope)
+        .order_by(Trade.opened_at, Trade.id)
     ).all()
     old_parts: defaultdict[UUID, set[tuple[UUID, Role]]] = defaultdict(set)
     for trade_id, fill_id, role in db.execute(
@@ -114,11 +170,6 @@ def rebuild_trades(db: Session, connection: Connection, instrument_ids: Collecti
     # Only one trade per instrument may be open, and Postgres checks that row by row. Close
     # them all first, so the new open one can be written in any order.
     db.execute(update(Trade).where(*in_scope, Trade.status == "open").values(status="closed"))
-    # Once journals exist, those of merged trades must move to `matching.heirs` before this.
-    gone = {row.id for row in old} - set(ids)
-    if gone:
-        db.execute(delete(Trade).where(Trade.id.in_(gone)))
-
     updates: list[dict[str, Any]] = []
     inserts: list[dict[str, Any]] = []
     parts: list[dict[str, Any]] = []
@@ -150,6 +201,23 @@ def rebuild_trades(db: Session, connection: Connection, instrument_ids: Collecti
         db.execute(insert(Trade), inserts)
     if parts:
         db.execute(insert(TradeFill), parts)
+
+    # Last, because an heir has to exist before anything can point to it.
+    surviving = set(ids)
+    gone: set[UUID] = set()
+    for index, previous in enumerate(old):
+        if previous.id in surviving:
+            continue
+        heir = matching.heirs.get(index)
+        hand_over(
+            db,
+            previous.id,
+            None if heir is None else ids[heir],
+            merged_heading(previous.direction, previous.opened_at),
+        )
+        gone.add(previous.id)
+    if gone:
+        db.execute(delete(Trade).where(Trade.id.in_(gone)))
 
     targets = {event_id: ids[index] for event_id, index in assignments.items()}
     moved = [
