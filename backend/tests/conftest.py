@@ -6,9 +6,28 @@ from pathlib import Path
 import psycopg
 import pytest
 from psycopg import sql
-from sqlalchemy import make_url
+from sqlalchemy import Connection, Engine, event, make_url
 
 SCRIPTS = sorted((Path(__file__).parent.parent / "migrations").glob("*.sql"))
+
+
+@pytest.fixture(autouse=True)
+def close_database_connections() -> Iterator[None]:
+    """Close what each test opened, however the engine was made.
+
+    Every test app and helper has an engine with its own pool. Left to the garbage collector,
+    their connections can pile up past what the server allows.
+    """
+    engines: set[Engine] = set()
+
+    def remember(connection: Connection) -> None:
+        engines.add(connection.engine)
+
+    event.listen(Engine, "engine_connect", remember)
+    yield
+    event.remove(Engine, "engine_connect", remember)
+    for engine in engines:
+        engine.dispose()
 
 
 @pytest.fixture
