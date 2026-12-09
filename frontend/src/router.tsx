@@ -12,6 +12,7 @@ import { EmptyPage, Loading, ServerUnreachable } from "@/components/views";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { HOME } from "@/features/auth/safeRedirect";
 import { loadSession } from "@/features/auth/session";
+import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -60,7 +61,7 @@ const tradesRoute = createRoute({
 const connectionsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/connections",
-  component: () => <EmptyPage title="Connections" message="No connections yet." />,
+  component: ConnectionsPage,
 });
 
 const notFoundRoute = createRoute({

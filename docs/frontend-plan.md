@@ -8,7 +8,7 @@ Build a client-only React app that reads and edits data through the FastAPI back
 | --------------- | ---------------------------------------------------------------------------------------- |
 | App type        | Single-page app built with Vite, deployed as static files on Vercel                      |
 | Components      | shadcn/ui on Tailwind CSS v4                                                             |
-| Chart           | KLineChart v10, confirmed by a short spike; Lightweight Charts as fallback               |
+| Chart           | KLineChart v10, confirmed by a short spike in F5; Lightweight Charts as fallback               |
 | Candle data     | Coinbase Exchange for crypto, fetched through the backend                                |
 | Calendar        | No new library: React DayPicker (already under shadcn's Calendar) with a custom day cell |
 | Server data     | TanStack Query over the generated Hey API client                                         |
@@ -42,7 +42,7 @@ Neither candidate ships a risk-reward tool, so we build that either way. The dif
 - [`lightweight-charts-drawing`](https://github.com/deepentropy/lightweight-charts-drawing) (MIT) adds 86 tools to Lightweight Charts, including long and short position. It was first published in Feb 2026, is still 0.x with breaking changes, and the npm package lists one maintainer. Its position tool stores entry as a draggable point, while our entry must stay fixed to the open price. If the fallback is used, pin the version and review it, since it runs inside your logged-in session.
 - TradingView Advanced Charts is ruled out: TradingView [does not provide it for personal use](https://in.tradingview.com/free-charting-libraries/).
 
-### Spike (2 to 3 days, before feature work)
+### Spike (2 to 3 days, at the start of F5)
 
 Use the sample BTC trades and a saved file of Coinbase BTC-USD candles. KLineChart passes if all of these work; otherwise repeat with Lightweight Charts.
 
@@ -212,6 +212,8 @@ Nothing typed should be lost, so every edit goes through one save queue per trad
 
 ### Connections and import
 
+- **Page (built in F1):** a table of nickname, exchange and how it collects (CSV upload, API sync), with Add, Rename and Delete in dialogs. The exchange is chosen in the Add dialog; there is no separate list of exchanges. No date columns until the backend sets `last_success_at`. No toasts: the changed row is the confirmation.
+- **Import page (decided, F2):** an Import CSV button on each connection whose exchange supports CSV opens `/connections/$connectionId/import`, with a link back.
 - Build the credential form from `GET /exchanges` field definitions (C-1), so a new exchange needs no screen change (C-5).
 - Secret inputs are cleared after submit and never cached or stored.
 - Offer Test before saving and Replace key (C-3), rename (C-2), and Sync now once API sync is on (I-1).
@@ -317,13 +319,15 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |Phase|Delivers|Done when|Needs backend|
 |---|---|---|---|
 |F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel|Phase 0|
-|F1. Chart spike|Prototype and library decision|The 9 spike checks pass|None|
-|F2. Connections and import|CRUD, CSV parse, row selection and import, banner (sync log once its endpoints work)|Your sample imports from the browser|1, 2|
+|F1. Exchanges and connections|Connections page: list, add (form built from `GET /exchanges`), rename, delete with optional erase|Add, rename and delete work from the browser|1, 2 (erase)|
+|F2. CSV import|CSV parse, row selection and import, banner (sync log once its endpoints work)|Your sample imports from the browser|2|
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
 |F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
-|F5. Chart|Candles, fills, timeframes, drawings, RR sync|A drag updates the journal and survives reload|4, 5 (candles)|
+|F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|
 |F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
+
+**Note for F4 (bundle size):** `pnpm build` warns that the main JavaScript file is over 500 kB. After F1 it is 707 kB (228 kB gzipped), up from 628 kB (203 kB), which was already over. This is acceptable for now. The notes editor is likely to add much more, so in F4 load it only on the trade details page, using TanStack Router's lazy loading (no new dependency), and do the same for the chart in F5. Don't raise Vite's warning limit to hide it.
 
 ### Tests that matter most
 
@@ -338,7 +342,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 |Risk|Response|
 |---|---|
-|Chart library falls short|Spike first; keep it behind the wrapper|
+|Chart library falls short|Spike at the start of F5; keep it behind the wrapper|
 |Coinbase lacks an asset or has gaps|Say so on the chart; the page works without candles|
 |Spot and perpetual prices differ|Label the source and market type|
 |Markdown loses formatting|Limit editor features; round-trip tests|
@@ -349,7 +353,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 |#|Question|Proposed answer|
 |---|---|---|
-|1|Which chart library?|Spike KLineChart first. Prefer Lightweight Charts if brand maturity matters more than extra code|
+|1|Which chart library?|Spike KLineChart first, in F5. Prefer Lightweight Charts if brand maturity matters more than extra code|
 |2|Candle source|**Decided:** Coinbase for crypto. No second source in v1; TradFi and other unsupported instruments show no chart|
 |3|Which timeframes do you use? How far back must 1m work?|1m, 5m, 15m, 1h, 4h, 1D|
 |4|Should an RR drag save at once, or wait for a Save button?|Save on release, with Undo|

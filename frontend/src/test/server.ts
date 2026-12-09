@@ -35,6 +35,15 @@ export function fakeBackend(
         }),
       ),
     ),
+    // No connections unless a test says otherwise.
+    http.get(
+      "*/api/v1/connections",
+      signedIn(() => HttpResponse.json({ items: [] })),
+    ),
+    http.get(
+      "*/api/v1/exchanges",
+      signedIn(() => HttpResponse.json({ items: [] })),
+    ),
     http.post("*/api/v1/auth/login", async ({ request }) => {
       state.logins.push(await request.json());
       state.loggedIn = true;

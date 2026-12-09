@@ -28,7 +28,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
 | Frontend libs | TanStack Router (routes in `router.tsx`) and Query; React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
 | Frontend libs (proposed) | TanStack Table v9; Tiptap (Markdown); React DayPicker v10; `decimal.js`; `date-fns` + `@date-fns/tz` |
-| Chart (proposed) | KLineChart v10, pending spike; fallback Lightweight Charts |
+| Chart (proposed) | KLineChart v10, pending spike (frontend phase F5); fallback Lightweight Charts |
 | Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
 | Tests | pytest; Vitest, Testing Library, MSW, Playwright |
@@ -88,7 +88,8 @@ Update this section as scaffolding lands.
 ```bash
 # backend/
 uv sync --locked
-ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload   # docs at /docs
+./start.sh                                    # local Postgres in Docker, rest from .env; docs at /docs
+ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload   # uses .env's database
 uv run ruff format && uv run ruff check --fix
 uv run mypy
 uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test

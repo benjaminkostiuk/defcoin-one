@@ -75,7 +75,7 @@ pnpm exec shadcn add dialog
   curl -LsSf https://astral.sh/uv/install.sh | sh
   ```
 
-- Docker, only if you want to run the container.
+- Docker with Compose, for the local database (`start.sh`) and to run the container.
 
 ### Connect the database
 
@@ -118,15 +118,32 @@ Changing the password does not end existing sessions. To end them all, run
 
 ### Start the app
 
-From the repo root:
+With Docker running, from the repo root:
 
 ```bash
 cd backend
 uv sync --locked
-ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload
+./start.sh
 ```
 
-`./start.sh` runs the last line for you.
+`start.sh` runs the app against a local Postgres, not PlanetScale:
+
+- Starts the database in `compose.yaml` on `127.0.0.1:5433`.
+- Runs any scripts in `migrations/` that the local database hasn't run.
+- Starts the app with `DATABASE_URL` pointing at the local database. This overrides `.env`, so
+  you don't need to change it. All other values, including R2, still come from `.env`.
+
+The local database starts empty. If `.env` has the production R2 values, images you paste are
+uploaded to the production bucket, but only the local database records them.
+
+The data is kept in a Docker volume. `docker compose stop` stops the database;
+`docker compose down -v` deletes it and its data. Both run from `backend/`.
+
+To run against the `DATABASE_URL` in `.env` instead:
+
+```bash
+ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload
+```
 
 The app listens on <http://127.0.0.1:8000> and reloads when you change the code. Stop it with `Ctrl+C`.
 
