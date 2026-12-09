@@ -679,4 +679,4 @@ PlanetScale's default 2-day retention is short. The backend scheduler runs a dai
 | Export caps leave a gap in history                    | Accept overlapping files; flag forced closes that grow a position. Other gaps show as odd trades |
 | Hyperliquid drops fills past 10,000                   | Connect early; import older history another way if needed                                        |
 | Single 512 MiB instance or single-node database fails | Brief downtime is acceptable; restore from backups                                               |
-| Chart library lacks drawing or risk-reward tools      | Run a short Lightweight Charts spike at the start of Phase 5                                     |
+| Chart library lacks drawing or risk-reward tools      | Run a short chart spike at the start of front end phase F5                                     |
