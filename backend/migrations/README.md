@@ -3,6 +3,8 @@
 The schema is the numbered scripts in this folder, run by hand in order. `schema_migrations`
 records which ones a database has run.
 
+For the local development database, `backend/start.sh` runs the pending scripts for you.
+
 ## Rules
 
 - Never edit a script that has run. Add the next number.

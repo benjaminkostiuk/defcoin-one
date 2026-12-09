@@ -88,7 +88,8 @@ Update this section as scaffolding lands.
 ```bash
 # backend/
 uv sync --locked
-ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload   # docs at /docs
+./start.sh                                    # local Postgres in Docker, rest from .env; docs at /docs
+ENVIRONMENT=development uv run --env-file .env uvicorn app.main:app --reload   # uses .env's database
 uv run ruff format && uv run ruff check --fix
 uv run mypy
 uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test
