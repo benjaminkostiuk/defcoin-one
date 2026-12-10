@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+import { DEFAULT_HIDDEN } from "@/features/trades/columns";
+import { z } from "@/lib/zod";
+
+// How this browser likes to see the tables. Nothing here comes from your trades.
+export const PREFERENCES_KEY = "trades.preferences";
+
+const schema = z.object({
+  hidden: z.array(z.string()).catch(DEFAULT_HIDDEN),
+  dateStyle: z.enum(["numeric", "weekday"]).catch("numeric"),
+});
+
+export type Preferences = z.infer<typeof schema>;
+
+function load(): Preferences {
+  try {
+    return schema.parse(JSON.parse(localStorage.getItem(PREFERENCES_KEY) ?? "{}"));
+  } catch {
+    // Storage that is blocked, or holds something else, means the defaults.
+    return schema.parse({});
+  }
+}
+
+export function usePreferences() {
+  const [preferences, setPreferences] = useState(load);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
+    } catch {
+      // The choice still holds until the page is closed.
+    }
+  }, [preferences]);
+
+  const update = (change: Partial<Preferences>) =>
+    setPreferences((previous) => ({ ...previous, ...change }));
+
+  return [preferences, update] as const;
+}

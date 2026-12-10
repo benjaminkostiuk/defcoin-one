@@ -424,7 +424,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `GET /fills`                           | Filter by connection, instrument, `from`, `to`, `unmatched`; paged, newest first       |
 | `GET /cash-events`                     | Also by kind, trade and `unassigned`; paged. Empty until something imports events      |
 | `GET /instruments`                     | Markets seen so far                                                                    |
-| `GET /trades`                          | `status`, `connection_id`, `instrument_id`, `direction`, `strategy`, `date_field`, `from_date`, `to_date`; `sort`, `order`, paged (L-3 to L-5) |
+| `GET /trades`                          | `status`, `connection_id`, `instrument_id`, `direction`, `outcome`, `strategy`, `date_field`, `from_date`, `to_date`; `sort`, `order`, paged (L-3 to L-5). Rows carry `price_decimals` |
 | `GET /trades/summary`                  | Count, net PnL, wins, losses, win rate, total R and trades missing R, for the same filters (L-6) |
 | `GET /trades/{id}`                     | All fields, value sources, fills, cash events, images, journal                         |
 | `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |

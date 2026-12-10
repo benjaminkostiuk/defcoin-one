@@ -14,6 +14,8 @@ import { HOME } from "@/features/auth/safeRedirect";
 import { loadSession } from "@/features/auth/session";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ImportPage } from "@/features/connections/import/ImportPage";
+import { tradesSearch } from "@/features/trades/search";
+import { TradesPage } from "@/features/trades/TradesPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -56,7 +58,8 @@ const indexRoute = createRoute({
 const tradesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/trades",
-  component: () => <EmptyPage title="Trades" message="No trades yet." />,
+  validateSearch: tradesSearch,
+  component: TradesPage,
 });
 
 const connectionsRoute = createRoute({

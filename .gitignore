@@ -183,5 +183,5 @@ pyrightconfig.json
 .vercel
 .env*
 
-# Real exchange exports. Never commit them.
-planning/*.csv
+# Planning notes. Never commit them.
+planning/

@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { formatDateTimeET } from "@/lib/time";
+import {
+  dateToDay,
+  dayToDate,
+  formatDateTimeET,
+  formatDay,
+  formatDuration,
+  formatTradeTimeET,
+  todayET,
+} from "@/lib/time";
 
 test.each([
   ["winter", "2026-01-05T15:10:00.250000Z", "2026-01-05 10:10:00"],
@@ -12,4 +20,44 @@ test.each([
   ["the previous day in ET", "2026-01-06T04:59:59Z", "2026-01-05 23:59:59"],
 ])("%s is shown in New York time", (_case, timestamp, expected) => {
   expect(formatDateTimeET(timestamp)).toBe(expected);
+});
+
+test.each([
+  ["numeric", "2026-05-04T18:30:45Z", "2026-05-04 14:30"],
+  ["weekday", "2026-05-04T18:30:45Z", "Mon, May 4 2026, 14:30"],
+  // Tuesday in UTC, still Monday in New York.
+  ["weekday", "2026-05-05T03:59:00Z", "Mon, May 4 2026, 23:59"],
+  ["weekday", "2026-11-01T06:00:00Z", "Sun, Nov 1 2026, 01:00"],
+] as const)("the %s style shows %s as %s", (style, timestamp, expected) => {
+  expect(formatTradeTimeET(timestamp, style)).toBe(expected);
+});
+
+test("today is the New York day", () => {
+  expect(todayET(new Date("2026-05-05T03:59:00Z"))).toBe("2026-05-04");
+});
+
+test.each(["2026-01-01", "2026-03-08", "2026-11-01", "2028-02-29", "2026-12-31"])(
+  "the calendar day %s survives the date picker",
+  (day) => {
+    expect(dateToDay(dayToDate(day))).toBe(day);
+  },
+);
+
+test.each([
+  ["numeric", "2026-05-04"],
+  ["weekday", "Mon, May 4 2026"],
+] as const)("a day in the %s style", (style, expected) => {
+  expect(formatDay("2026-05-04", style)).toBe(expected);
+});
+
+test.each([
+  [0, "0s"],
+  [42, "42s"],
+  [312, "5m 12s"],
+  [3_600, "1h"],
+  [8_130, "2h 15m"],
+  [93_784, "1d 2h"],
+  [86_460, "1d"],
+])("%i seconds lasts %s", (seconds, expected) => {
+  expect(formatDuration(seconds)).toBe(expected);
 });

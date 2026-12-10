@@ -334,6 +334,8 @@ class TradeBase(BaseModel):
     size: Amount
     open_price: Amount
     close_price: Amount | None
+    # The instrument's price precision, or the most places among this trade's fill prices.
+    price_decimals: int
     stop_loss: Amount | None
     take_profit: Amount | None
     # What was at risk between the entry and the stop loss.
@@ -435,8 +437,6 @@ class TradeDetail(TradeBase):
     open_value: Amount
     margin_used: Amount | None
     equity_at_open: Amount | None
-    # The instrument's price precision, or the most places among this trade's fill prices.
-    price_decimals: int
     # The take profit your expected RR implies, when there is a stop loss but no take profit.
     take_profit_from_rr: Amount | None
     journal: JournalResponse

@@ -1,4 +1,6 @@
 import re
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -15,6 +17,7 @@ from app.api.schemas import (
     ImageResponse,
     InstrumentResponse,
     JournalResponse,
+    Outcome,
     TradeConnection,
     TradeDetail,
     TradeFillResponse,
@@ -76,6 +79,8 @@ def scope_filters(
     connection_id: UUID | None = None,
     instrument_id: UUID | None = None,
     direction: Direction | None = None,
+    # Open trades have no outcome yet, so they never match one.
+    outcome: Outcome | None = None,
     # Matched whole, ignoring case.
     strategy: Annotated[str | None, Query(max_length=200, pattern=NO_CONTROL_CHARACTERS)] = None,
 ) -> list[ColumnElement[bool]]:
@@ -88,6 +93,8 @@ def scope_filters(
         conditions.append(view.instrument_id == instrument_id)
     if direction is not None:
         conditions.append(view.direction == direction)
+    if outcome is not None:
+        conditions.append(view.outcome == outcome)
     if strategy is not None:
         conditions.append(func.lower(view.strategy) == func.lower(strategy))
     return conditions
@@ -200,6 +207,25 @@ def decimal_places(value: Decimal) -> int:
     return len(plain_decimal(value).partition(".")[2])
 
 
+def price_precision(instrument: InstrumentResponse, fill_prices: Iterable[Decimal]) -> int:
+    """The instrument's price precision, or the most places among the fill prices."""
+    if instrument.price_decimals is not None:
+        return instrument.price_decimals
+    return max(map(decimal_places, fill_prices), default=0)
+
+
+def fill_prices(db: Session, trade_ids: Sequence[UUID]) -> dict[UUID, list[Decimal]]:
+    """The prices each trade was filled at, in one query."""
+    prices: defaultdict[UUID, list[Decimal]] = defaultdict(list)
+    for trade_id, price in db.execute(
+        select(TradeFill.trade_id, Fill.price)
+        .join(Fill, Fill.id == TradeFill.fill_id)
+        .where(TradeFill.trade_id.in_(trade_ids))
+    ):
+        prices[trade_id].append(price)
+    return prices
+
+
 def trade_detail(db: Session, trade_id: UUID) -> TradeDetail:
     row = db.execute(trade_rows().where(TRADE_VIEW.c.id == trade_id)).first()
     if row is None:
@@ -234,14 +260,10 @@ def trade_detail(db: Session, trade_id: UUID) -> TradeDetail:
     images = db.scalars(
         select(Image).where(Image.trade_id == trade_id).order_by(Image.created_at, Image.id)
     )
-    price_decimals = instrument.price_decimals
-    if price_decimals is None:
-        price_decimals = max((decimal_places(fill.price) for fill in fills), default=0)
-
     return TradeDetail.model_validate(
         {
             **values,
-            "price_decimals": price_decimals,
+            "price_decimals": price_precision(instrument, (fill.price for fill in fills)),
             "journal": journal_response(db.get(TradeJournal, trade_id)),
             "fills": fills,
             "cash_events": [
@@ -281,9 +303,19 @@ def list_trades(
             .limit(page_size)
             .offset((page - 1) * page_size)
         )
+        found = [trade_fields(row) for row in rows]
+        prices = fill_prices(db, [values["id"] for values in found])
         items = [
-            TradeRow.model_validate({**values, "notes_preview": notes_preview(values["notes_md"])})
-            for values in map(trade_fields, rows)
+            TradeRow.model_validate(
+                {
+                    **values,
+                    "price_decimals": price_precision(
+                        values["instrument"], prices.get(values["id"], [])
+                    ),
+                    "notes_preview": notes_preview(values["notes_md"]),
+                }
+            )
+            for values in found
         ]
     return TradeList(items=items, total=total, page=page, page_size=page_size)
 

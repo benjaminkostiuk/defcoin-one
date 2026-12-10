@@ -35,6 +35,34 @@ export function fakeBackend(
         }),
       ),
     ),
+    // No trades unless a test says otherwise.
+    http.get(
+      "*/api/v1/trades",
+      signedIn(() => HttpResponse.json({ items: [], total: 0, page: 1, page_size: 50 })),
+    ),
+    http.get(
+      "*/api/v1/trades/summary",
+      signedIn(() =>
+        HttpResponse.json({
+          count: 0,
+          net_pnl: null,
+          wins: 0,
+          losses: 0,
+          breakevens: 0,
+          win_rate_pct: null,
+          total_r: null,
+          missing_r: 0,
+        }),
+      ),
+    ),
+    http.get(
+      "*/api/v1/instruments",
+      signedIn(() => HttpResponse.json({ items: [] })),
+    ),
+    http.get(
+      "*/api/v1/strategies",
+      signedIn(() => HttpResponse.json({ items: [] })),
+    ),
     // No connections unless a test says otherwise.
     http.get(
       "*/api/v1/connections",

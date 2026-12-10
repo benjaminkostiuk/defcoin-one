@@ -58,7 +58,8 @@ export function AppShell() {
           </Button>
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset className="p-6">
+      {/* `min-w-0`: a wide table scrolls inside the page instead of stretching it. */}
+      <SidebarInset className="min-w-0 p-6">
         <ServerBanner />
         <Outlet />
       </SidebarInset>

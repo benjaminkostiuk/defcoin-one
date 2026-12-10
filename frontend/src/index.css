@@ -8,6 +8,18 @@
 @theme inline {
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", sans-serif;
+  --color-win: var(--win);
+  --color-win-tint: var(--win-tint);
+  --color-loss: var(--loss);
+  --color-loss-tint: var(--loss-tint);
+  --color-breakeven: var(--breakeven);
+  --color-breakeven-tint: var(--breakeven-tint);
+  --color-long: var(--long);
+  --color-short: var(--short);
+  --color-perp: var(--perp);
+  --color-perp-tint: var(--perp-tint);
+  --color-spot: var(--spot);
+  --color-spot-tint: var(--spot-tint);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -81,6 +93,20 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* Results and directions. The text colors stay readable on white and on their tint. */
+  --win: oklch(0.48 0.13 150);
+  --win-tint: oklch(0.94 0.07 155);
+  --loss: oklch(0.5 0.19 27);
+  --loss-tint: oklch(0.93 0.05 20);
+  --breakeven: oklch(0.47 0.1 75);
+  --breakeven-tint: oklch(0.94 0.11 95);
+  --long: var(--win);
+  --short: var(--loss);
+  /* Markets: blue for perpetuals, orange for spot. */
+  --perp: oklch(0.46 0.16 258);
+  --perp-tint: oklch(0.93 0.04 255);
+  --spot: oklch(0.52 0.14 50);
+  --spot-tint: oklch(0.93 0.06 65);
 }
 
 .dark {
