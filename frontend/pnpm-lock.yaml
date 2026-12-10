@@ -87,6 +87,9 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^6.3.1
         version: 6.3.1(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0))
+      '@web3icons/core':
+        specifier: 4.0.62
+        version: 4.0.62
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
@@ -921,6 +924,12 @@ packages:
 
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
+
+  '@web3icons/common@0.11.57':
+    resolution: {integrity: sha512-NfMBtchsM+W2ER/tvPl4oI5/ONB/zFgogIhPjr4d/ynkCDzGUnaDaLlrn3bqCASYBwghIFlijM49BoQnS3fF0A==}
+
+  '@web3icons/core@4.0.62':
+    resolution: {integrity: sha512-GjIFXVr941dd6LquI5BK3Sdof3rD1jtdsfCq5e6f4fE54/Qq4wyU2ZieT8VTkpSPGqInoOG6vkqCxUo5KNhFow==}
 
   ajv-formats@2.1.1:
     resolution: {integrity: sha512-Wx0Kx52hxE7C18hkMEggYlEifqWZtYaRgouJor+WMdPnQyEK13vgEWyVNup7SoeeoLMsr4kf5h6dOW11I15MUA==}
@@ -3027,6 +3036,12 @@ snapshots:
       vite: 8.4.1(@types/node@26.6.11)(jiti@2.7.0)
 
   '@vitest/spy@5.1.2': {}
+
+  '@web3icons/common@0.11.57': {}
+
+  '@web3icons/core@4.0.62':
+    dependencies:
+      '@web3icons/common': 0.11.57
 
   ajv-formats@2.1.1(ajv@8.20.0):
     optionalDependencies:

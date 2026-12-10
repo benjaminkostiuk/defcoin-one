@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AssetIcon } from "@/features/trades/AssetIcon";
 import { hasFilters, NO_FILTERS, type TradesSearch } from "@/features/trades/search";
 import { MarketTag, OUTCOMES } from "@/features/trades/tags";
 import { type DateStyle, dateToDay, dayToDate, formatDay, todayET } from "@/lib/time";
@@ -165,6 +166,7 @@ export function Filters({
           value: instrument.id,
           label: (
             <span className="flex items-center gap-1.5">
+              <AssetIcon instrument={instrument} />
               {instrument.base_asset}
               <MarketTag contractType={instrument.contract_type} />
             </span>

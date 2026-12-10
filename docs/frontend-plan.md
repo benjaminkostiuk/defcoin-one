@@ -177,9 +177,10 @@ Built in F3. A large List / Calendar switch sits centered at the top; open and p
 
 - **Table:** TanStack Table v9 in manual mode (column visibility and sorting features): the server sorts, filters and pages (L-3 to L-5). Older v8 examples don't apply.
 - **Columns:** every trade field. Asset is pinned and the header is sticky (L-2). A Columns menu shows or hides the rest for both tables; all are on by default except return on margin and equity, which CSV data can't fill. Stop loss and take profit show their source (S-6).
+- **Asset icons:** coin logos from `@web3icons/core`, copied to `public/icons/` by `pnpm generate` (not committed), so the browser loads only those on screen, from this site. Real-world assets and coins without a logo show a letter, since a ticker alone can name an unrelated coin.
 - **Tags and color:** each asset carries a Perp (blue) or Spot (orange) tag, also in the asset filter. Direction is an outlined tag with an arrow (Long green, Short red); Outcome is a filled tag (Win green, Loss red, Break-even yellow). Net PnL, %, returns and R take the outcome's color and keep their sign (O-2).
 - **Numbers:** money to 2 places, prices at the row's `price_decimals`, quantities in full. Blanks show a dash. Unrealized PnL on open rows is always blank until there is a price source (L-8).
-- **Dates:** a Date Format dropdown offers `2026-05-04 14:30` or `Mon, May 4 2026, 14:30`, always ET.
+- **Dates:** a Date Format dropdown offers `2026-05-04 14:30`, `Mon, May 4 2026, 14:30` or `Mon, May 4 2026, 2:30 PM`, always ET.
 - **Filters** (past trades and their totals only): date range by close or open date (a Calendar in range mode), asset, direction, outcome, strategy and connection. The connection list holds current connections; trades from deleted ones show under "All".
 - **State:** view, filters, sort, page and page size live in the URL, so Back and reload restore them. Hidden columns and the date format are kept in `localStorage`.
 - Sorting: first click descending, then ascending. Each table has its own sort. Past trades page at 25, 50 (default) or 100; open trades are not paged. With at most 100 rows a page, no row virtualization is needed.
@@ -288,6 +289,7 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, wh
 |Forms|`react-hook-form`, `zod`|7.92.0, 4.6.7|
 |Numbers and dates|`decimal.js`, `date-fns`, `@date-fns/tz`|10.6.0, 4.4.0, 1.5.0|
 |API client|`@hey-api/openapi-ts`|0.99.0|
+|Asset icons|`@web3icons/core` (build time only)|4.0.62|
 |Format and lint|`@biomejs/biome`|2.6.9|
 |Tests|`vitest`, `msw`, `@playwright/test`, Testing Library|5.1.2, 3.0.8, 1.65.1|
 

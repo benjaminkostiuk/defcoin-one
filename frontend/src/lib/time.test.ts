@@ -28,6 +28,11 @@ test.each([
   // Tuesday in UTC, still Monday in New York.
   ["weekday", "2026-05-05T03:59:00Z", "Mon, May 4 2026, 23:59"],
   ["weekday", "2026-11-01T06:00:00Z", "Sun, Nov 1 2026, 01:00"],
+  ["weekday-12h", "2026-05-04T18:30:45Z", "Mon, May 4 2026, 2:30 PM"],
+  ["weekday-12h", "2026-05-04T04:00:00Z", "Mon, May 4 2026, 12:00 AM"],
+  ["weekday-12h", "2026-05-04T15:59:00Z", "Mon, May 4 2026, 11:59 AM"],
+  ["weekday-12h", "2026-05-04T16:00:00Z", "Mon, May 4 2026, 12:00 PM"],
+  ["weekday-12h", "2026-05-05T03:59:00Z", "Mon, May 4 2026, 11:59 PM"],
 ] as const)("the %s style shows %s as %s", (style, timestamp, expected) => {
   expect(formatTradeTimeET(timestamp, style)).toBe(expected);
 });
@@ -46,6 +51,7 @@ test.each(["2026-01-01", "2026-03-08", "2026-11-01", "2028-02-29", "2026-12-31"]
 test.each([
   ["numeric", "2026-05-04"],
   ["weekday", "Mon, May 4 2026"],
+  ["weekday-12h", "Mon, May 4 2026"],
 ] as const)("a day in the %s style", (style, expected) => {
   expect(formatDay("2026-05-04", style)).toBe(expected);
 });

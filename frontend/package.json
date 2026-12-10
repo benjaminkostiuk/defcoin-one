@@ -8,7 +8,7 @@
     "node": "26.x"
   },
   "scripts": {
-    "generate": "openapi-ts",
+    "generate": "openapi-ts && node scripts/copy-icons.mjs",
     "dev": "pnpm generate && vite",
     "build": "pnpm generate && tsc -b && vite build",
     "preview": "vite preview",
@@ -46,6 +46,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@web3icons/core": "4.0.62",
     "jsdom": "^31.0.1",
     "msw": "^3.0.9",
     "tailwindcss": "^4.3.5",

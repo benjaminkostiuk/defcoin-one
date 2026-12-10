@@ -22,6 +22,7 @@ import type { Preferences } from "@/features/trades/preferences";
 const DATE_STYLES = [
   { value: "numeric", label: "2026-05-04 14:30" },
   { value: "weekday", label: "Mon, May 4 2026, 14:30" },
+  { value: "weekday-12h", label: "Mon, May 4 2026, 2:30 PM" },
 ] as const;
 
 /** How the tables look: the date format and which columns show. */

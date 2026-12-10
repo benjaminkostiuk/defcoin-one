@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { DEFAULT_HIDDEN } from "@/features/trades/columns";
+import { DATE_STYLES } from "@/lib/time";
 import { z } from "@/lib/zod";
 
 // How this browser likes to see the tables. Nothing here comes from your trades.
@@ -7,7 +8,7 @@ export const PREFERENCES_KEY = "trades.preferences";
 
 const schema = z.object({
   hidden: z.array(z.string()).catch(DEFAULT_HIDDEN),
-  dateStyle: z.enum(["numeric", "weekday"]).catch("numeric"),
+  dateStyle: z.enum(DATE_STYLES).catch("numeric"),
 });
 
 export type Preferences = z.infer<typeof schema>;

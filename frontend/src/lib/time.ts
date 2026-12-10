@@ -1,7 +1,8 @@
 // All times are shown in New York time, never the computer's own (N-1).
 const ZONE = "America/New_York";
 
-export type DateStyle = "numeric" | "weekday";
+export const DATE_STYLES = ["numeric", "weekday", "weekday-12h"] as const;
+export type DateStyle = (typeof DATE_STYLES)[number];
 
 type Parts = Partial<Record<Intl.DateTimeFormatPartTypes, string>>;
 
@@ -36,13 +37,18 @@ export function formatDateTimeET(timestamp: string): string {
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
-/** To the minute, as "2026-05-04 14:30" or "Mon, May 4 2026, 14:30". */
+// Midnight and noon are both 12.
+const twelveHour = (hour: number, minute: string | undefined) =>
+  `${hour % 12 || 12}:${minute} ${hour < 12 ? "AM" : "PM"}`;
+
+/** To the minute: "2026-05-04 14:30", "Mon, May 4 2026, 14:30" or "Mon, May 4 2026, 2:30 PM". */
 export function formatTradeTimeET(timestamp: string, style: DateStyle): string {
   if (style === "numeric") return formatDateTimeET(timestamp).slice(0, 16);
   const date = new Date(timestamp);
   const { weekday, month, day, year } = partsOf(NAMED, date);
   const { hour, minute } = partsOf(NUMERIC, date);
-  return `${weekday}, ${month} ${day} ${year}, ${hour}:${minute}`;
+  const time = style === "weekday-12h" ? twelveHour(Number(hour), minute) : `${hour}:${minute}`;
+  return `${weekday}, ${month} ${day} ${year}, ${time}`;
 }
 
 /** Today in ET, as "YYYY-MM-DD". */

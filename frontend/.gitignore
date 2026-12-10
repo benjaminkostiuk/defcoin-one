@@ -1,6 +1,8 @@
 node_modules/
 # Generated from openapi.json by `pnpm generate`.
 src/client/
+# Copied from @web3icons/core by `pnpm generate`.
+public/icons/
 dist/
 *.tsbuildinfo
 .vercel/

@@ -191,7 +191,42 @@ describe("tables", () => {
     renderApp("/trades");
 
     const [row] = await rows("Past trades");
-    expect(within(row as HTMLElement).getAllByRole("cell")[0]?.textContent).toBe(`BTC${tag}`);
+    const [asset] = within(row as HTMLElement).getAllByRole("cell");
+    expect(within(asset as HTMLElement).getByText(tag)).toBeTruthy();
+    expect(asset?.textContent).not.toContain("perpetual");
+  });
+
+  const assetCell = async (base_asset: string, contract_type: string) => {
+    const instrument = { ...WIN.instrument, base_asset, contract_type };
+    fakeTrades({ past: [trade("one", { instrument })], open: [] });
+    renderApp("/trades");
+    const [row] = await rows("Past trades");
+    return within(row as HTMLElement).getAllByRole("cell")[0] as HTMLElement;
+  };
+
+  test.each([
+    ["BTC", "perpetual_future"],
+    ["ETH", "spot"],
+  ])("show the coin's logo beside %s %s", async (asset, contract_type) => {
+    const cell = await assetCell(asset, contract_type);
+
+    expect(cell.querySelector("img")?.getAttribute("src")).toBe(`/icons/${asset}.svg`);
+  });
+
+  test("give a real-world asset a letter, not the logo of a coin with its ticker", async () => {
+    const cell = await assetCell("ANT", "perpetual_rwa_future");
+
+    expect(cell.querySelector("img")).toBeNull();
+    expect(cell.textContent).toBe("AANTPerp");
+  });
+
+  test("fall back to a letter when there is no logo", async () => {
+    const cell = await assetCell("NEWCOIN", "perpetual_future");
+
+    fireEvent.error(cell.querySelector("img") as HTMLImageElement);
+
+    expect(cell.querySelector("img")).toBeNull();
+    expect(cell.textContent).toBe("NNEWCOINPerp");
   });
 
   test("show totals for every matching trade", async () => {
@@ -330,18 +365,21 @@ describe("pages", () => {
 });
 
 describe("display choices", () => {
-  test("the weekday format is remembered", async () => {
+  test.each([
+    ["Mon, May 4 2026, 14:30", "Mon, May 4 2026, 13:00", "weekday"],
+    ["Mon, May 4 2026, 2:30 PM", "Mon, May 4 2026, 1:00 PM", "weekday-12h"],
+  ])("the date format %s is applied and remembered", async (option, shown, stored) => {
     fakeTrades();
     renderApp("/trades");
     await table("Past trades");
 
-    await choose("Date Format", "Mon, May 4 2026, 14:30");
+    await choose("Date Format", option);
 
     await waitFor(async () => {
       const [win] = await rows("Past trades");
-      expect(win?.textContent).toContain("Mon, May 4 2026, 13:00");
+      expect(win?.textContent).toContain(shown);
     });
-    expect(localStorage.getItem("trades.preferences")).toContain("weekday");
+    expect(localStorage.getItem("trades.preferences")).toContain(`"dateStyle":"${stored}"`);
   });
 
   test("hidden columns stay hidden after a reload", async () => {

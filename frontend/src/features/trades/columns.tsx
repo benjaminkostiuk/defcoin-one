@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import type { TradeRow } from "@/client/types.gen";
 import { Badge } from "@/components/ui/badge";
+import { AssetIcon } from "@/features/trades/AssetIcon";
 import { DirectionTag, MarketTag, OUTCOMES, OutcomeTag } from "@/features/trades/tags";
 import {
   formatDecimal,
@@ -102,6 +103,7 @@ export const COLUMNS: TradeColumn[] = [
     label: "Asset",
     cell: ({ instrument }) => (
       <span className="flex items-center gap-1.5">
+        <AssetIcon instrument={instrument} />
         <span className="font-medium">{instrument.base_asset}</span>
         <MarketTag contractType={instrument.contract_type} />
       </span>
