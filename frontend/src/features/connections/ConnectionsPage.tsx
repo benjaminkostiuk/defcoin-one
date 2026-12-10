@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, Plus } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { listConnectionsOptions, listExchangesOptions } from "@/client/@tanstack/react-query.gen";
 import type { ConnectionResponse, ExchangeResponse } from "@/client/types.gen";
-import { Alert, AlertTitle } from "@/components/ui/alert";
+import { LoadError } from "@/components/LoadError";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -124,6 +125,16 @@ function ConnectionTable({
                 <CollectsBy exchange={exchange} />
               </TableCell>
               <TableCell className="text-right">
+                {exchange?.capabilities.csv && (
+                  <Link
+                    to="/connections/$connectionId/import"
+                    params={{ connectionId: connection.id }}
+                    aria-label={`Import CSV for ${nickname}`}
+                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                  >
+                    Import CSV
+                  </Link>
+                )}
                 <Button
                   variant="ghost"
                   size="sm"
@@ -157,19 +168,5 @@ function CollectsBy({ exchange }: { exchange: ExchangeResponse | undefined }) {
       {csv && <Badge variant="secondary">CSV upload</Badge>}
       {api && <Badge variant="secondary">API sync</Badge>}
     </span>
-  );
-}
-
-function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <Alert variant="destructive" className="mb-4">
-      <CircleAlert aria-hidden />
-      <AlertTitle className="flex items-center justify-between gap-4">
-        {message}
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Retry
-        </Button>
-      </AlertTitle>
-    </Alert>
   );
 }

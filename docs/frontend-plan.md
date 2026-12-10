@@ -166,7 +166,8 @@ shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadc
 |`/trades?view=list`|Ongoing and past tables, filters, totals|
 |`/trades?view=calendar`|Month calendars, selection summary|
 |`/trades/$tradeId`|Fields, chart, fills, journal|
-|`/connections`|List, add, edit, delete, CSV import, sync log|
+|`/connections`|List, add, rename, delete|
+|`/connections/$connectionId/import`|Choose CSV files, review rows, import|
 
 The shell has the side panel (Trades, Connections, sync status, log out) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer.
 
@@ -213,12 +214,16 @@ Nothing typed should be lost, so every edit goes through one save queue per trad
 ### Connections and import
 
 - **Page (built in F1):** a table of nickname, exchange and how it collects (CSV upload, API sync), with Add, Rename and Delete in dialogs. The exchange is chosen in the Add dialog; there is no separate list of exchanges. No date columns until the backend sets `last_success_at`. No toasts: the changed row is the confirmation.
-- **Import page (decided, F2):** an Import CSV button on each connection whose exchange supports CSV opens `/connections/$connectionId/import`, with a link back.
+- **Import page (built in F2):** an Import CSV button on each connection whose exchange supports CSV opens `/connections/$connectionId/import`, with a link back.
 - Build the credential form from `GET /exchanges` field definitions (C-1), so a new exchange needs no screen change (C-5).
 - Secret inputs are cleared after submit and never cached or stored.
 - Offer Test before saving and Replace key (C-3), rename (C-2), and Sync now once API sync is on (I-1).
 - Delete uses an Alert Dialog with an unchecked "also erase trades" box (C-4).
-- Import: drop one or more CSVs and parse each (`POST /connections/{id}/csv/parse`), review rows, counts and warnings, tick the fills to import, then send them to `POST /connections/{id}/import` (I-8, I-9). `new` rows start ticked, `duplicate` rows unticked, `changed` rows are your choice, and `skipped` or `invalid` rows can't be ticked.
+- Import: drop one or more CSVs and parse each (`POST /connections/{id}/csv/parse`), review the rows, counts and warnings, tick the fills, then send them to `POST /connections/{id}/import` (I-8, I-9). Fills go back exactly as parsed.
+    - `new` rows start ticked. `duplicate` and `changed` rows start unticked. `skipped` and `invalid` rows can't be ticked. The old values of a `changed` row aren't shown, since the API doesn't return them.
+    - All files share one table, filtered by status and paged 100 rows at a time in the browser. A fill repeated in a later file shows as `duplicate`. The same ID with different values in two files can't be ticked until one file is removed.
+    - One import sends at most 10,000 fills. The result shows the added, updated and already stored counts.
+    - Nothing from a file is kept in browser storage; leaving the page discards the review.
 
 ### Look and states
 
@@ -243,7 +248,7 @@ flowchart LR
 - **State.** Server data lives in the query cache, filters in the URL, and the rest in component state. No global store.
 - **Forms (decided).** React Hook Form with Zod and `@hookform/resolvers` for login, connections and journal numbers. Import `z` from `lib/zod`, which turns off code generation that the Content Security Policy blocks.
 - **Decimals (N-2).** Keep API strings. Format with `Intl.NumberFormat`; use `decimal.js` for the few browser sums. Convert to numbers only to draw the chart. Trade math stays on the server, apart from the RR drag preview.
-- **Time (N-1).** One `lib/time.ts` formats everything in `America/New_York`, labelled ET, using `date-fns` and `@date-fns/tz`. Never rely on the computer's own time zone.
+- **Time (N-1).** One `lib/time.ts` formats everything in `America/New_York`, labelled ET. It uses the browser's `Intl` (decided in F2); add `date-fns` and `@date-fns/tz` when a phase needs date math. Never rely on the computer's own time zone.
 
 ## Security and hosting
 
@@ -320,14 +325,16 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |---|---|---|---|
 |F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel|Phase 0|
 |F1. Exchanges and connections|Connections page: list, add (form built from `GET /exchanges`), rename, delete with optional erase|Add, rename and delete work from the browser|1, 2 (erase)|
-|F2. CSV import|CSV parse, row selection and import, banner (sync log once its endpoints work)|Your sample imports from the browser|2|
+|F2. CSV import|CSV parse, row selection and import|Your sample imports from the browser|2|
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
 |F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
 |F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|
 |F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
 
-**Note for F4 (bundle size):** `pnpm build` warns that the main JavaScript file is over 500 kB. After F1 it is 707 kB (228 kB gzipped), up from 628 kB (203 kB), which was already over. This is acceptable for now. The notes editor is likely to add much more, so in F4 load it only on the trade details page, using TanStack Router's lazy loading (no new dependency), and do the same for the chart in F5. Don't raise Vite's warning limit to hide it.
+**Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
+
+**Note for F4 (bundle size):** `pnpm build` warns that the main JavaScript file is over 500 kB. After F1 it is 707 kB (228 kB gzipped), up from 628 kB (203 kB), which was already over. After F2 it is 721 kB (232 kB gzipped). This is acceptable for now. The notes editor is likely to add much more, so in F4 load it only on the trade details page, using TanStack Router's lazy loading (no new dependency), and do the same for the chart in F5. Don't raise Vite's warning limit to hide it.
 
 ### Tests that matter most
 
