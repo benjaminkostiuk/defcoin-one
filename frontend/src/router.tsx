@@ -13,6 +13,7 @@ import { LoginPage } from "@/features/auth/LoginPage";
 import { HOME } from "@/features/auth/safeRedirect";
 import { loadSession } from "@/features/auth/session";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
+import { ImportPage } from "@/features/connections/import/ImportPage";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -64,6 +65,12 @@ const connectionsRoute = createRoute({
   component: ConnectionsPage,
 });
 
+const importRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/connections/$connectionId/import",
+  component: ImportPage,
+});
+
 const notFoundRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "$",
@@ -72,7 +79,7 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([indexRoute, tradesRoute, connectionsRoute, notFoundRoute]),
+  appRoute.addChildren([indexRoute, tradesRoute, connectionsRoute, importRoute, notFoundRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
