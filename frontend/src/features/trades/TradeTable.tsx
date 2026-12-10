@@ -1,4 +1,5 @@
 import {
+  columnOrderingFeature,
   columnVisibilityFeature,
   createColumnHelper,
   rowSortingFeature,
@@ -16,15 +17,25 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { COLUMNS, type TableKind } from "@/features/trades/columns";
+import {
+  COLUMNS,
+  type ColumnSettings,
+  columnsFor,
+  orderedColumns,
+  type TableKind,
+} from "@/features/trades/columns";
 import { isSortField, type Sort } from "@/features/trades/search";
 
-const features = tableFeatures({ columnVisibilityFeature, rowSortingFeature });
+const features = tableFeatures({
+  columnOrderingFeature,
+  columnVisibilityFeature,
+  rowSortingFeature,
+});
 const helper = createColumnHelper<typeof features, TradeRow>();
 
 const definitions = (kind: TableKind) =>
   helper.columns(
-    COLUMNS.filter((column) => !column.only || column.only === kind).map((column) =>
+    columnsFor(kind).map((column) =>
       helper.accessor((trade) => trade, {
         id: column.id,
         header: column.label,
@@ -46,7 +57,7 @@ export function TradeTable({
   kind,
   trades,
   sort,
-  hidden,
+  settings,
   busy,
   onSort,
 }: {
@@ -54,7 +65,7 @@ export function TradeTable({
   kind: TableKind;
   trades: TradeRow[];
   sort: Sort;
-  hidden: string[];
+  settings: ColumnSettings;
   /** The rows on screen are from the previous request. */
   busy: boolean;
   onSort: (sort: Sort) => void;
@@ -71,7 +82,9 @@ export function TradeTable({
     sortDescFirst: true,
     state: {
       sorting,
-      columnVisibility: Object.fromEntries(hidden.map((id) => [id, false])),
+      // The asset is not movable, so it always leads.
+      columnOrder: ["asset", ...orderedColumns(kind, settings.order).map(({ id }) => id)],
+      columnVisibility: Object.fromEntries(settings.hidden.map((id) => [id, false])),
     },
     onSortingChange: (updater) => {
       const [next] = typeof updater === "function" ? updater(sorting) : updater;

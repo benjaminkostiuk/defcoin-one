@@ -12,7 +12,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ColumnPicker } from "@/features/trades/ColumnPicker";
 import { DateStyleContext } from "@/features/trades/columns";
+import { DateFormatSelect } from "@/features/trades/DateFormatSelect";
 import { Filters } from "@/features/trades/Filters";
 import { usePreferences } from "@/features/trades/preferences";
 import {
@@ -27,7 +29,6 @@ import {
   pastSort,
   type TradesSearch,
 } from "@/features/trades/search";
-import { Toolbar } from "@/features/trades/Toolbar";
 import { Totals } from "@/features/trades/Totals";
 import { TradeTable } from "@/features/trades/TradeTable";
 
@@ -161,7 +162,7 @@ export function TradeList({ search, onChange }: { search: TradesSearch; onChange
         kind="open"
         trades={openTrades.data.items}
         sort={openSort(search)}
-        hidden={preferences.hidden}
+        settings={preferences.open}
         busy={openTrades.isPlaceholderData}
         onSort={({ sort, order }) => onChange({ open_sort: sort, open_order: order })}
       />
@@ -193,7 +194,7 @@ export function TradeList({ search, onChange }: { search: TradesSearch; onChange
           kind="past"
           trades={pastTrades.data.items}
           sort={pastSort(search)}
-          hidden={preferences.hidden}
+          settings={preferences.past}
           busy={pastTrades.isPlaceholderData}
           // A new order starts again from its first page.
           onSort={({ sort, order }) => onChange({ sort, order, page: undefined })}
@@ -211,20 +212,39 @@ export function TradeList({ search, onChange }: { search: TradesSearch; onChange
   return (
     <DateStyleContext value={preferences.dateStyle}>
       <div className="flex flex-col gap-6">
-        <Toolbar preferences={preferences} onChange={setPreferences} />
+        <DateFormatSelect
+          value={preferences.dateStyle}
+          onChange={(dateStyle) => setPreferences({ dateStyle })}
+        />
 
         <section aria-labelledby="open-trades" className="flex flex-col gap-3">
-          <h2 id="open-trades" className="font-semibold text-2xl">
-            Open trades
-            {openTrades.data && ` (${openTrades.data.total})`}
-          </h2>
+          <div className="flex items-center justify-between gap-4">
+            <h2 id="open-trades" className="font-semibold text-2xl">
+              Open trades
+              {openTrades.data && ` (${openTrades.data.total})`}
+            </h2>
+            <ColumnPicker
+              kind="open"
+              name="open trades"
+              settings={preferences.open}
+              onChange={(open) => setPreferences({ open })}
+            />
+          </div>
           {openSection()}
         </section>
 
         <section aria-labelledby="past-trades" className="flex flex-col gap-3">
-          <h2 id="past-trades" className="font-semibold text-2xl">
-            Past trades
-          </h2>
+          <div className="flex items-center justify-between gap-4">
+            <h2 id="past-trades" className="font-semibold text-2xl">
+              Past trades
+            </h2>
+            <ColumnPicker
+              kind="past"
+              name="past trades"
+              settings={preferences.past}
+              onChange={(past) => setPreferences({ past })}
+            />
+          </div>
           <Filters
             search={search}
             dateStyle={preferences.dateStyle}

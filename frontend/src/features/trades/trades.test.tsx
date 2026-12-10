@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradeRow, TradeSummary } from "@/client/types.gen";
 import { renderApp } from "@/test/renderApp";
 import { apiError, fakeBackend, server } from "@/test/server";
@@ -149,6 +149,7 @@ const lastQuery = (queries: string[]) => Object.fromEntries(new URLSearchParams(
 
 afterEach(() => {
   localStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe("tables", () => {
@@ -382,26 +383,135 @@ describe("display choices", () => {
     expect(localStorage.getItem("trades.preferences")).toContain(`"dateStyle":"${stored}"`);
   });
 
-  test("hidden columns stay hidden after a reload", async () => {
+  const openColumns = async (name: "open trades" | "past trades") => {
+    fireEvent.click(screen.getByRole("button", { name: `Columns for ${name}` }));
+    return screen.findByRole("list", { name: `Columns of ${name}` });
+  };
+
+  const reload = () => {
+    cleanup();
+    renderApp("/trades");
+  };
+
+  test("each table hides its own columns, and stays that way after a reload", async () => {
     fakeTrades();
     renderApp("/trades");
     expect(await headers("Past trades")).not.toContain("Return on margin");
 
-    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
-    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Duration" }));
-    await waitFor(async () => expect(await headers("Past trades")).not.toContain("Duration"));
+    const list = await openColumns("past trades");
+    fireEvent.click(within(list).getByRole("checkbox", { name: "Size" }));
+    await waitFor(async () => expect(await headers("Past trades")).not.toContain("Size"));
+    reload();
 
-    cleanup();
+    expect(await headers("Past trades")).not.toContain("Size");
+    expect(await headers("Open trades")).toContain("Size");
+  });
+
+  /** jsdom lays nothing out, and dragging needs to know where the rows are: 20px each. */
+  function layOutLists() {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: Element,
+    ) {
+      const rows = this.parentElement?.children;
+      const index = this.tagName === "LI" && rows ? [...rows].indexOf(this) : 0;
+      const height = this.tagName === "UL" ? this.children.length * 20 : 20;
+      const top = index * 20;
+      const box = { x: 0, y: top, top, left: 0, width: 200, height, right: 200 };
+      return { ...box, bottom: top + height, toJSON: () => box };
+    });
+  }
+
+  // The drag library listens for the next event only after a tick.
+  const tick = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+  test("dragging a name moves that column, and only in its own table", async () => {
+    layOutLists();
+    fakeTrades();
+    renderApp("/trades");
+    await table("Past trades");
+    const list = await openColumns("past trades");
+    // "Net PnL" is the fifth row and "Direction" the first.
+    const name = within(list).getByText("Net PnL");
+    const at = (clientY: number) => ({ button: 0, isPrimary: true, clientX: 10, clientY });
+
+    fireEvent.pointerDown(name, at(90));
+    fireEvent.pointerMove(document, at(60));
+    await tick();
+    fireEvent.pointerMove(document, at(10));
+    await tick();
+    fireEvent.pointerUp(document, at(10));
+
+    await waitFor(async () =>
+      expect((await headers("Past trades")).slice(0, 3)).toEqual(["Asset", "Net PnL", "Direction"]),
+    );
+    reload();
+    expect((await headers("Past trades"))[1]).toBe("Net PnL");
+    expect((await headers("Open trades"))[1]).toBe("Direction");
+    // The cells moved with their header.
+    const [win] = await rows("Past trades");
+    expect(within(win as HTMLElement).getAllByRole("cell")[1]?.textContent).toBe("+$12.40");
+  });
+
+  test("the keyboard moves a column too, and reset puts it back", async () => {
+    layOutLists();
+    fakeTrades();
+    renderApp("/trades");
+    await table("Open trades");
+    const list = await openColumns("open trades");
+    const handle = within(list).getByRole("button", { name: "Move Direction" });
+    const press = async (code: string) => {
+      fireEvent.keyDown(handle, { code });
+      await tick();
+    };
+
+    handle.focus();
+    await press("Space");
+    await press("ArrowDown");
+    await press("Space");
+
+    await waitFor(async () => expect((await headers("Open trades"))[2]).toBe("Direction"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset to default" }));
+
+    await waitFor(async () => expect((await headers("Open trades"))[1]).toBe("Direction"));
+  });
+
+  test("Escape puts a carried column back without closing the list", async () => {
+    layOutLists();
+    fakeTrades();
+    renderApp("/trades");
+    await table("Open trades");
+    const list = await openColumns("open trades");
+    const handle = within(list).getByRole("button", { name: "Move Direction" });
+    const press = async (code: string, key = code) => {
+      fireEvent.keyDown(handle, { code, key });
+      await tick();
+    };
+
+    handle.focus();
+    await press("Space", " ");
+    await press("ArrowDown");
+    await press("Escape");
+
+    expect(screen.getByRole("list", { name: "Columns of open trades" })).toBeTruthy();
+    expect((await headers("Open trades"))[1]).toBe("Direction");
+  });
+
+  test("a saved order keeps working when columns are unknown or missing", async () => {
+    const past = { order: ["gone", "r_multiple"], hidden: [] };
+    localStorage.setItem("trades.preferences", JSON.stringify({ past }));
+    fakeTrades();
+
     renderApp("/trades");
 
     const columns = await headers("Past trades");
-    expect(columns).not.toContain("Duration");
-    expect(columns).toContain("Size");
+    expect(columns.slice(0, 4)).toEqual(["Asset", "R", "Direction", "Outcome"]);
+    expect(columns).toContain("Return on margin");
   });
 
   test.each([
     ["not JSON", "{"],
-    ["something else", '{"hidden":5,"dateStyle":"roman"}'],
+    ["something else", '{"past":5,"open":{"hidden":"all"},"dateStyle":"roman"}'],
   ])("stored choices that are %s give the defaults", async (_case, stored) => {
     localStorage.setItem("trades.preferences", stored);
     fakeTrades();

@@ -1,13 +1,24 @@
 import { useEffect, useState } from "react";
-import { DEFAULT_HIDDEN } from "@/features/trades/columns";
+import { DEFAULT_SETTINGS, type TableKind } from "@/features/trades/columns";
 import { DATE_STYLES } from "@/lib/time";
 import { z } from "@/lib/zod";
 
 // How this browser likes to see the tables. Nothing here comes from your trades.
 export const PREFERENCES_KEY = "trades.preferences";
 
+const columns = (kind: TableKind) => {
+  const defaults = DEFAULT_SETTINGS[kind];
+  return z
+    .object({
+      order: z.array(z.string()).catch(defaults.order),
+      hidden: z.array(z.string()).catch(defaults.hidden),
+    })
+    .catch(defaults);
+};
+
 const schema = z.object({
-  hidden: z.array(z.string()).catch(DEFAULT_HIDDEN),
+  open: columns("open"),
+  past: columns("past"),
   dateStyle: z.enum(DATE_STYLES).catch("numeric"),
 });
 

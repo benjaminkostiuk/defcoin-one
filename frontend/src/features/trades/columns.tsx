@@ -96,7 +96,7 @@ function Text({ value }: { value: string | null }) {
 const money = (value: string | null) => orDash(value, formatMoney);
 const signedMoney = (value: string) => formatMoney(value, { signed: true });
 
-// In the order they appear. The first column stays put and can't be hidden.
+// In their default order. The first column stays put and can't be hidden.
 export const COLUMNS: TradeColumn[] = [
   {
     id: "asset",
@@ -272,7 +272,26 @@ export const COLUMNS: TradeColumn[] = [
   },
 ];
 
-export const HIDEABLE_COLUMNS = COLUMNS.slice(1);
+export type ColumnSettings = {
+  /** Column IDs as arranged. Any left out keep their usual order, after these. */
+  order: string[];
+  hidden: string[];
+};
 
-// CSV data holds neither margin nor equity, so these would always be blank.
-export const DEFAULT_HIDDEN = ["return_on_margin_pct", "return_on_equity_pct"];
+export const DEFAULT_SETTINGS: Record<TableKind, ColumnSettings> = {
+  open: { order: [], hidden: [] },
+  // CSV data holds neither margin nor equity, so these would always be blank.
+  past: { order: [], hidden: ["return_on_margin_pct", "return_on_equity_pct"] },
+};
+
+export const columnsFor = (kind: TableKind) =>
+  COLUMNS.filter((column) => !column.only || column.only === kind);
+
+/** One table's movable columns, arranged. The first column, the asset, is not one of them. */
+export function orderedColumns(kind: TableKind, order: string[]) {
+  const rank = ({ id }: TradeColumn) => (order.includes(id) ? order.indexOf(id) : order.length);
+  // Sorting keeps ties as they were, so columns new since the order was saved stay in place.
+  return columnsFor(kind)
+    .slice(1)
+    .sort((a, b) => rank(a) - rank(b));
+}

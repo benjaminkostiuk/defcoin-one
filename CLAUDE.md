@@ -26,7 +26,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 |---|---|
 | Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3, `cryptography`, `argon2-cffi`, uv |
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
-| Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
+| Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
 | Frontend libs (proposed) | Tiptap (Markdown); `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart (proposed) | KLineChart v10, pending spike (frontend phase F5); fallback Lightweight Charts |
 | Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
