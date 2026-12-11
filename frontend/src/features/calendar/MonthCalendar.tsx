@@ -114,8 +114,8 @@ function Bubble({ day, unit }: { day: CalendarDay; unit: Unit }) {
   const outcome = unit === "usd" ? day.net_pnl_outcome : day.r_outcome;
   // R covers only some of the day's trades.
   const partial = unit === "r" && day.missing_r > 0 && day.missing_r < day.trades;
-  // Whole dollars: a circle has little room.
-  const text = formatUnit(amountOf(day, unit), unit, { whole: true });
+  // Whole dollars and one place of R: a circle has little room.
+  const text = formatUnit(amountOf(day, unit), unit, { short: true });
   return (
     <span
       className={cn(

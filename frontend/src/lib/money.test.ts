@@ -6,6 +6,7 @@ import {
   formatPrice,
   formatR,
   formatRatio,
+  formatShortR,
   formatWholeMoney,
 } from "@/lib/money";
 
@@ -68,4 +69,18 @@ test.each([
 
 test("whole dollars unsigned drop a gain's plus", () => {
   expect(formatWholeMoney("1234.4")).toBe("$1,234");
+});
+
+test.each([
+  ["1.2", "+1.2R"],
+  ["1.25", "+1.3R"],
+  ["-0.84", "-0.8R"],
+  ["1", "+1.0R"],
+  // A result that rounds to nothing has no sign.
+  ["0.03", "0.0R"],
+  ["-0.04", "0.0R"],
+  ["0", "0.0R"],
+  ["12345.678", "+12,345.7R"],
+])("%s R reads %s to one place", (value, expected) => {
+  expect(formatShortR(value)).toBe(expected);
 });

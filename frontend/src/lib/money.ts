@@ -36,4 +36,8 @@ export const formatPercent = (value: string) => `${format(value, { ...TWO_PLACES
 
 export const formatR = (value: string) => `${format(value, { ...TWO_PLACES, ...SIGNED })}R`;
 
+/** R to one place, for where there is little room. One that rounds to nothing has no sign. */
+export const formatShortR = (value: string) =>
+  `${format(value, { minimumFractionDigits: 1, maximumFractionDigits: 1, ...SIGNED })}R`;
+
 export const formatRatio = (value: string) => format(value, TWO_PLACES);
