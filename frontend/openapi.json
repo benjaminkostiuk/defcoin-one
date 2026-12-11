@@ -1868,6 +1868,27 @@
             }
           },
           {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "win",
+                    "loss",
+                    "breakeven"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
             "name": "strategy",
             "in": "query",
             "required": false,
@@ -2047,6 +2068,27 @@
                 }
               ],
               "title": "Direction"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "win",
+                    "loss",
+                    "breakeven"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
             }
           },
           {
@@ -2527,6 +2569,27 @@
                 }
               ],
               "title": "Direction"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "win",
+                    "loss",
+                    "breakeven"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
             }
           },
           {
@@ -4842,6 +4905,10 @@
             ],
             "title": "Close Price"
           },
+          "price_decimals": {
+            "type": "integer",
+            "title": "Price Decimals"
+          },
           "stop_loss": {
             "anyOf": [
               {
@@ -5059,10 +5126,6 @@
             ],
             "title": "Equity At Open"
           },
-          "price_decimals": {
-            "type": "integer",
-            "title": "Price Decimals"
-          },
           "take_profit_from_rr": {
             "anyOf": [
               {
@@ -5113,6 +5176,7 @@
           "size",
           "open_price",
           "close_price",
+          "price_decimals",
           "stop_loss",
           "take_profit",
           "initial_risk",
@@ -5134,7 +5198,6 @@
           "open_value",
           "margin_used",
           "equity_at_open",
-          "price_decimals",
           "take_profit_from_rr",
           "journal",
           "fills",
@@ -5345,6 +5408,10 @@
               }
             ],
             "title": "Close Price"
+          },
+          "price_decimals": {
+            "type": "integer",
+            "title": "Price Decimals"
           },
           "stop_loss": {
             "anyOf": [
@@ -5563,6 +5630,7 @@
           "size",
           "open_price",
           "close_price",
+          "price_decimals",
           "stop_loss",
           "take_profit",
           "initial_risk",

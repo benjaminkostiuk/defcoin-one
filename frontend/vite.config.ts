@@ -25,5 +25,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
+    // Longer than Testing Library's own wait, so a missing element is reported as such.
+    testTimeout: 20_000,
   },
 });

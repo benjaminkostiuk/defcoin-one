@@ -146,7 +146,7 @@ shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadc
 - Keep one shared `CalendarView` selection, not one per month.
 - Treat days as `YYYY-MM-DD` ET strings. `new Date("2026-11-01")` reads as UTC and shows the previous day in Toronto.
 - Support keyboard selection as well as drag.
-- DayPicker v10 [renamed the package](https://daypicker.dev/upgrading) to `@daypicker/react` and removed old class names and event props. Check that the generated shadcn component matches the installed version.
+- DayPicker v10 [renamed the package](https://daypicker.dev/upgrading) to `@daypicker/react` and removed old class names and event props. The shadcn Calendar added in F3 imports `react-day-picker` 10, so that is what is installed.
 - The date range filter in the list view (L-5) uses the same Calendar in range mode.
 
 ## UI and components
@@ -163,8 +163,8 @@ shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadc
 |Route|Contents|
 |---|---|
 |`/login`|Password form; handles the rate-limit error|
-|`/trades?view=list`|Ongoing and past tables, filters, totals|
-|`/trades?view=calendar`|Month calendars, selection summary|
+|`/trades`|List view: open and past tables, filters, totals|
+|`/trades?view=calendar`|Month calendars, selection summary (a placeholder until F6)|
 |`/trades/$tradeId`|Fields, chart, fills, journal|
 |`/connections`|List, add, rename, delete|
 |`/connections/$connectionId/import`|Choose CSV files, review rows, import|
@@ -173,11 +173,19 @@ The shell has the side panel (Trades, Connections, sync status, log out) and a b
 
 ### List view
 
-- TanStack Table in manual mode: the server sorts, filters and pages (L-3 to L-5). shadcn's [data table guide uses v9](https://ui.shadcn.com/docs/components/base/data-table), so ignore v8 examples.
-- Filters, sort, page and page size live in the URL, so Back from a trade restores the view.
-- Sticky header and pinned Asset column with CSS (L-2). With at most 100 rows a page, no row virtualization is needed.
+Built in F3. A large List / Calendar switch sits centered at the top; open and past trades have their own tables (L-1).
+
+- **Table:** TanStack Table v9 in manual mode (column visibility and sorting features): the server sorts, filters and pages (L-3 to L-5). Older v8 examples don't apply.
+- **Columns:** every trade field. Asset is pinned and the header is sticky (L-2). Each table has its own Columns popup to show, hide and reorder the rest, by dragging a row (dnd-kit, so the others slide aside) or from its handle with space and the arrow keys; the table takes the new order on drop; all are on by default except return on margin and equity, which CSV data can't fill. Stop loss and take profit show their source (S-6).
+- **Asset icons:** coin logos from `@web3icons/core`, copied to `public/icons/` by `pnpm generate` (not committed), so the browser loads only those on screen, from this site. Real-world assets and coins without a logo show a letter, since a ticker alone can name an unrelated coin.
+- **Tags and color:** each asset carries a Perpetual (blue) or Spot (orange) tag, also in the asset filter. Direction is an outlined tag with an arrow (Long green, Short red); Outcome is a filled tag (Win green, Loss red, Break-even yellow); both columns are centered. Net PnL, %, returns and R take the outcome's color and keep their sign (O-2).
+- **Numbers:** money to 2 places, prices at the row's `price_decimals`, quantities in full. Blanks show a dash. Unrealized PnL on open rows is always blank until there is a price source (L-8).
+- **Dates:** a Date Format dropdown offers `2026-05-04 14:30`, `Mon, May 4 2026, 14:30` or `Mon, May 4 2026, 2:30 PM`, always ET.
+- **Filters** (past trades and their totals only): date range by close or open date (a Calendar in range mode), asset, direction, outcome, strategy and connection. The connection list holds current connections; trades from deleted ones show under "All".
+- **State:** view, filters, sort, page and page size live in the URL, so Back and reload restore them. Each table's columns and order, and the date format, are kept in `localStorage`.
+- Sorting: first click descending, then ascending. Each table has its own sort. Past trades page at 25, 50 (default) or 100; open trades are not paged. With at most 100 rows a page, no row virtualization is needed.
 - Totals come from `GET /trades/summary`, never from the visible page (L-6).
-- Ongoing rows gain unrealized PnL and its as-of time with API sync (L-8).
+- **Not yet:** clicking a row does nothing until the details page exists (F4).
 
 ### Trade details and journal
 
@@ -248,7 +256,7 @@ flowchart LR
 - **State.** Server data lives in the query cache, filters in the URL, and the rest in component state. No global store.
 - **Forms (decided).** React Hook Form with Zod and `@hookform/resolvers` for login, connections and journal numbers. Import `z` from `lib/zod`, which turns off code generation that the Content Security Policy blocks.
 - **Decimals (N-2).** Keep API strings. Format with `Intl.NumberFormat`; use `decimal.js` for the few browser sums. Convert to numbers only to draw the chart. Trade math stays on the server, apart from the RR drag preview.
-- **Time (N-1).** One `lib/time.ts` formats everything in `America/New_York`, labelled ET. It uses the browser's `Intl` (decided in F2); add `date-fns` and `@date-fns/tz` when a phase needs date math. Never rely on the computer's own time zone.
+- **Time (N-1).** One `lib/time.ts` formats everything in `America/New_York`, labelled ET. It uses the browser's `Intl` (decided in F2); add `date-fns` and `@date-fns/tz` as direct dependencies when a phase needs date math. Calendar days are converted for the date picker by their year, month and day only. Never rely on the computer's own time zone.
 
 ## Security and hosting
 
@@ -281,6 +289,8 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, wh
 |Forms|`react-hook-form`, `zod`|7.92.0, 4.6.7|
 |Numbers and dates|`decimal.js`, `date-fns`, `@date-fns/tz`|10.6.0, 4.4.0, 1.5.0|
 |API client|`@hey-api/openapi-ts`|0.99.0|
+|Asset icons|`@web3icons/core` (build time only)|4.0.62|
+|Drag to reorder|`@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities`|6.3.1, 10.0.0, 3.2.2|
 |Format and lint|`@biomejs/biome`|2.6.9|
 |Tests|`vitest`, `msw`, `@playwright/test`, Testing Library|5.1.2, 3.0.8, 1.65.1|
 
@@ -334,7 +344,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
 
-**Note for F4 (bundle size):** `pnpm build` warns that the main JavaScript file is over 500 kB. After F1 it is 707 kB (228 kB gzipped), up from 628 kB (203 kB), which was already over. After F2 it is 721 kB (232 kB gzipped). This is acceptable for now. The notes editor is likely to add much more, so in F4 load it only on the trade details page, using TanStack Router's lazy loading (no new dependency), and do the same for the chart in F5. Don't raise Vite's warning limit to hide it.
+**Note for F4 (bundle size):** `pnpm build` warns that the main JavaScript file is over 500 kB. After F1 it is 707 kB (228 kB gzipped), up from 628 kB (203 kB), which was already over. After F2 it is 721 kB (232 kB gzipped), and after F3, with the table, date picker and drag library, 929 kB (295 kB gzipped). This is acceptable for now. The notes editor is likely to add much more, so in F4 load it only on the trade details page, using TanStack Router's lazy loading (no new dependency), and do the same for the chart in F5. Don't raise Vite's warning limit to hide it.
 
 ### Tests that matter most
 

@@ -26,8 +26,8 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 |---|---|
 | Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3, `cryptography`, `argon2-cffi`, uv |
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
-| Frontend libs | TanStack Router (routes in `router.tsx`) and Query; React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
-| Frontend libs (proposed) | TanStack Table v9; Tiptap (Markdown); React DayPicker v10; `decimal.js`; `date-fns` + `@date-fns/tz` |
+| Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
+| Frontend libs (proposed) | Tiptap (Markdown); `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart (proposed) | KLineChart v10, pending spike (frontend phase F5); fallback Lightweight Charts |
 | Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
@@ -133,7 +133,7 @@ pnpm build
 - Exchange adapters are pure (parse/fetch only); shared code does all DB writes. A new exchange must not change trade tables or screens.
 - The frontend calls the API only through the generated client, on relative `/api/v1` paths. No hand-written API types.
 - API changes are additive (frontend and backend deploy separately).
-- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store.
+- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store. Display choices (table columns, date format) are kept in `localStorage`.
 - Server handles sort, filter, paging and totals.
 - Chart library code stays in `features/chart/` behind our `TradeChart` interface.
 - All journal edits (form and chart) go through one save queue per trade, with `version` checks (409 on stale).

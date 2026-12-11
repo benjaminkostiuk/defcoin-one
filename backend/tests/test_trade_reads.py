@@ -74,6 +74,10 @@ def test_newest_closed_first_with_open_trades_last(database_url: str) -> None:
         ({"status": "closed"}, ["flat", "loss", "win"]),
         ({"status": "open"}, ["open"]),
         ({"direction": "short"}, ["loss"]),
+        ({"outcome": "win"}, ["win"]),
+        ({"outcome": "loss"}, ["loss"]),
+        ({"outcome": "breakeven"}, ["flat"]),
+        ({"outcome": "win", "status": "open"}, []),
         ({"strategy": "BREAKOUT"}, ["flat", "win"]),
         ({"strategy": "Break"}, []),
         ({"from_date": "2026-01-06"}, ["flat", "loss"]),
@@ -149,6 +153,7 @@ def test_paging(database_url: str) -> None:
         {"sort": "notes_md"},
         {"order": "up"},
         {"status": "any"},
+        {"outcome": "draw"},
         {"page_size": 501},
         {"from_date": "yesterday"},
         {"strategy": "a\x00b"},
@@ -198,6 +203,10 @@ def test_a_row_shows_the_journal_and_a_kept_connection(database_url: str) -> Non
             {"count": 1, "net_pnl": "0", "breakevens": 1, "win_rate_pct": None, "total_r": None},
         ),
         (
+            {"outcome": "loss"},
+            {"count": 1, "net_pnl": "-10", "wins": 0, "losses": 1, "win_rate_pct": "0"},
+        ),
+        (
             {"from_date": "2027-01-01"},
             {"count": 0, "net_pnl": None, "win_rate_pct": None, "total_r": None, "missing_r": 0},
         ),
@@ -226,6 +235,7 @@ def test_details_include_the_fills_and_precision(database_url: str) -> None:
     assert all(fill["quantity"] == fill["fill_quantity"] for fill in body["fills"])
     places = max(len(fill["price"].partition(".")[2]) for fill in body["fills"])
     assert body["price_decimals"] == places
+    assert first["price_decimals"] == places
 
 
 def test_an_unknown_trade(database_url: str) -> None:

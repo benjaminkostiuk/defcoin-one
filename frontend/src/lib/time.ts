@@ -1,6 +1,19 @@
 // All times are shown in New York time, never the computer's own (N-1).
-const EASTERN = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "America/New_York",
+const ZONE = "America/New_York";
+
+export const DATE_STYLES = ["numeric", "weekday", "weekday-12h"] as const;
+export type DateStyle = (typeof DATE_STYLES)[number];
+
+type Parts = Partial<Record<Intl.DateTimeFormatPartTypes, string>>;
+
+function partsOf(formatter: Intl.DateTimeFormat, date: Date): Parts {
+  const parts: Parts = {};
+  for (const { type, value } of formatter.formatToParts(date)) parts[type] = value;
+  return parts;
+}
+
+const NUMERIC = new Intl.DateTimeFormat("en-CA", {
+  timeZone: ZONE,
   year: "numeric",
   month: "2-digit",
   day: "2-digit",
@@ -10,9 +23,82 @@ const EASTERN = new Intl.DateTimeFormat("en-CA", {
   hourCycle: "h23",
 });
 
+const NAMED = new Intl.DateTimeFormat("en-US", {
+  timeZone: ZONE,
+  weekday: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
 /** An API timestamp as "YYYY-MM-DD HH:mm:ss" in ET. Label it ET where it is shown. */
 export function formatDateTimeET(timestamp: string): string {
-  const parts: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
-  for (const { type, value } of EASTERN.formatToParts(new Date(timestamp))) parts[type] = value;
+  const parts = partsOf(NUMERIC, new Date(timestamp));
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+}
+
+// Midnight and noon are both 12.
+const twelveHour = (hour: number, minute: string | undefined) =>
+  `${hour % 12 || 12}:${minute} ${hour < 12 ? "AM" : "PM"}`;
+
+/** To the minute: "2026-05-04 14:30", "Mon, May 4 2026, 14:30" or "Mon, May 4 2026, 2:30 PM". */
+export function formatTradeTimeET(timestamp: string, style: DateStyle): string {
+  if (style === "numeric") return formatDateTimeET(timestamp).slice(0, 16);
+  const date = new Date(timestamp);
+  const { weekday, month, day, year } = partsOf(NAMED, date);
+  const { hour, minute } = partsOf(NUMERIC, date);
+  const time = style === "weekday-12h" ? twelveHour(Number(hour), minute) : `${hour}:${minute}`;
+  return `${weekday}, ${month} ${day} ${year}, ${time}`;
+}
+
+/** Today in ET, as "YYYY-MM-DD". */
+export function todayET(now = new Date()): string {
+  const parts = partsOf(NUMERIC, now);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+// A calendar day is a "YYYY-MM-DD" string. The date picker wants a `Date`, so these two carry
+// the same year, month and day through the computer's own zone without ever shifting them.
+// `new Date("2026-05-04")` would not: it is read as UTC.
+export function dayToDate(day: string): Date {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Date(year, month - 1, date);
+}
+
+export function dateToDay(date: Date): string {
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}
+
+const CALENDAR_DAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
+/** A calendar day in the chosen style. */
+export function formatDay(day: string, style: DateStyle): string {
+  if (style === "numeric") return day;
+  // Noon UTC, read back in UTC, is the same day everywhere.
+  const { weekday, month, day: date, year } = partsOf(CALENDAR_DAY, new Date(`${day}T12:00:00Z`));
+  return `${weekday}, ${month} ${date} ${year}`;
+}
+
+/** The two largest units, such as "2d 3h" or "5m 12s". */
+export function formatDuration(seconds: number): string {
+  const units = [
+    ["d", Math.floor(seconds / 86_400)],
+    ["h", Math.floor(seconds / 3_600) % 24],
+    ["m", Math.floor(seconds / 60) % 60],
+    ["s", seconds % 60],
+  ] as const;
+  const first = units.findIndex(([, amount]) => amount > 0);
+  if (first === -1) return "0s";
+  return units
+    .slice(first, first + 2)
+    .filter(([, amount]) => amount > 0)
+    .map(([unit, amount]) => `${amount}${unit}`)
+    .join(" ");
 }
