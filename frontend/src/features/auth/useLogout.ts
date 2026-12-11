@@ -3,11 +3,12 @@ import { useRouter } from "@tanstack/react-router";
 import { logoutMutation } from "@/client/@tanstack/react-query.gen";
 import { isUnauthenticated } from "@/lib/api";
 
-export function useLogout() {
+export function useLogout(onLoggedOut: () => void) {
   const queryClient = useQueryClient();
   const router = useRouter();
 
   const leave = () => {
+    onLoggedOut();
     queryClient.clear();
     return router.navigate({ to: "/login" });
   };

@@ -1,5 +1,16 @@
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { ArrowLeftRight, LogOut, Plug } from "lucide-react";
+import { useState } from "react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Sidebar,
@@ -13,7 +24,9 @@ import {
   SidebarMenuItem,
   SidebarProvider,
 } from "@/components/ui/sidebar";
+import { Toaster } from "@/components/ui/toast";
 import { useLogout } from "@/features/auth/useLogout";
+import { JournalProvider, useSaveQueue } from "@/features/journal/JournalProvider";
 import { ServerBanner, ServerStatus } from "@/features/status/ServerStatus";
 
 const PAGES = [
@@ -22,8 +35,19 @@ const PAGES = [
 ] as const;
 
 export function AppShell() {
+  return (
+    <JournalProvider>
+      <Shell />
+      <Toaster />
+    </JournalProvider>
+  );
+}
+
+function Shell() {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const logout = useLogout();
+  const queue = useSaveQueue();
+  const logout = useLogout(() => queue.clear());
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <SidebarProvider>
@@ -52,7 +76,11 @@ export function AppShell() {
               Couldn't log out. You're still logged in.
             </p>
           )}
-          <Button variant="ghost" disabled={logout.isPending} onClick={() => logout.mutate({})}>
+          <Button
+            variant="ghost"
+            disabled={logout.isPending}
+            onClick={() => (queue.hasUnsaved() ? setConfirming(true) : logout.mutate({}))}
+          >
             <LogOut aria-hidden />
             Log out
           </Button>
@@ -63,6 +91,27 @@ export function AppShell() {
         <ServerBanner />
         <Outlet />
       </SidebarInset>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Log out with unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Some journal changes haven't reached the server. Logging out discards them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Stay</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirming(false);
+                logout.mutate({});
+              }}
+            >
+              Log out anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SidebarProvider>
   );
 }

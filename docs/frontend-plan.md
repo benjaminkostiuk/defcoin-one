@@ -14,7 +14,7 @@ Build a client-only React app that reads and edits data through the FastAPI back
 | Server data     | TanStack Query over the generated Hey API client                                         |
 | Tables          | TanStack Table v9 with server-side sort, filter and paging                               |
 | Routing         | TanStack Router, routes in code (`router.tsx`), filters kept in the URL |
-| Notes editor    | Tiptap, saving Markdown                                                                  |
+| Notes editor    | CodeMirror 6 with our own Obsidian-style live preview, saving the Markdown as typed      |
 | Format and lint | Biome; `tsc` for types                                                                   |
 
 SPA is proposed over Next.js because every page sits behind a login, there is nothing to pre-render, and the backend already owns the server side.
@@ -74,7 +74,7 @@ All chart code lives in `features/chart/` behind our own interface, so a library
 
 - Create the chart once in a ref and update it through effects. Dispose it on unmount; test under React Strict Mode.
 - Dragging stays inside the chart. React state and the API are updated only on release.
-- Load the chart code only on the details page.
+- Load the chart code only with the trade drawer or later.
 
 ### Fills on the chart (T-3)
 
@@ -165,7 +165,7 @@ shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadc
 |`/login`|Password form; handles the rate-limit error|
 |`/trades`|List view: open and past tables, filters, totals|
 |`/trades?view=calendar`|Month calendars, selection summary (a placeholder until F6)|
-|`/trades/$tradeId`|Fields, chart, fills, journal|
+|`/trades?trade=<id>`|The list with one trade's drawer over it: fields, chart, fills, journal|
 |`/connections`|List, add, rename, delete|
 |`/connections/$connectionId/import`|Choose CSV files, review rows, import|
 
@@ -185,39 +185,42 @@ Built in F3. A large List / Calendar switch sits centered at the top; open and p
 - **State:** view, filters, sort, page and page size live in the URL, so Back and reload restore them. Each table's columns and order, and the date format, are kept in `localStorage`.
 - Sorting: first click descending, then ascending. Each table has its own sort. Past trades page at 25, 50 (default) or 100; open trades are not paged. With at most 100 rows a page, no row virtualization is needed.
 - Totals come from `GET /trades/summary`, never from the visible page (L-6).
-- **Not yet:** clicking a row does nothing until the details page exists (F4).
+- **Opening a trade (F4):** a click on a row, or on the asset for keyboard users, opens its drawer.
+- **Editing in place (F4):** a click on stop loss, take profit, Expected RR, a result, Outcome, Strategy, Mistakes or Went well edits that cell without opening the trade. Enter or clicking away saves, Escape cancels, and a toast in the bottom right confirms it. The Notes cell opens the drawer at the notes. Outcome is changed by clicking its tag. Values you set are marked with a grey M; stop loss and take profit keep their source in words.
+- **Export (F4):** Export CSV downloads `GET /export/trades.csv`: every trade, whatever the filters (R-3). Notes hold image addresses, not pictures.
 
 ### Trade details and journal
 
-- Layout: header with result and outcome, chart, then fields and journal, then fills.
-- Each overridable field shows its source (Manual, Exchange, Estimated) and "Reset to automatic".
-- Open price, close price and size are read-only. Net PnL, %, returns and R can be overridden only on closed trades.
-- A trade flagged `merged_journals` needs a "reviewed" action, which sends `merged_journals_reviewed: true`.
-- Review flags are visible badges.
-- Outcome can be set to Break-even or reset (O-2).
+Built in F4, as a wide drawer over the list (`features/journal/`). Back, Escape, × or a click outside closes it, and the address (`?trade=`) reopens it after a reload.
+
+- Layout: a header with the result, outcome and save state; the trade's facts; then your fields on the left and the chart (a placeholder until F5) above the fills on the right.
+- Each overridable field shows its source (Manual, Exchange, Est., Auto) and a reset button. Leaving a value as it was saves nothing, so a calculated value never becomes an override by accident; emptying your own value resets it.
+- Open price, close price and size are read-only. Net PnL, %, returns, R and Outcome can be overridden only on closed trades.
+- A trade flagged `merged_journals` has a "Mark reviewed" button, which sends `merged_journals_reviewed: true`.
 - v1 lists fills. The order list and the cancelled SL/TP toggle (T-1) arrive with API sync.
-- Strategy is a Combobox that suggests earlier entries and accepts new ones. As you type, send the text to `GET /strategies?search=` (debounced) and show its results in the order returned, without filtering them again in the browser.
+- Strategy suggests earlier entries and accepts new ones. As you type, the text goes to `GET /strategies?search=` (debounced) and its results show in the order returned.
 
 ### Autosave (L-7)
 
-Nothing typed should be lost, so every edit goes through one save queue per trade.
+Nothing typed should be lost, so every edit, from the drawer or a table cell, goes through one queue (`saveQueue.ts`).
 
-- Debounce text (about 1 second); save numbers on blur or Enter, and chart edits on release.
-- Send one request at a time, because each save raises `version` (0 before the first save). Merge edits made while one is in flight. Each save returns the recalculated trade.
-- Show Saving, Saved or Failed. Retry network errors.
-- Keep an unsent draft in `localStorage` until the server confirms it; clear drafts on logout.
-- On a 409 conflict, show both versions and let you choose.
-- Warn before leaving with unsaved changes.
-- After a save, replace the cached trade and refresh list, summary and calendar data.
+- Text saves about 1 second after you stop typing; numbers on blur or Enter, and chart edits on release. Closing the drawer saves at once.
+- One request at a time per trade, because each save raises `version` (0 before the first save). Edits made while one is in flight go in the next. List rows carry `journal_version`, so a cell can save without opening the trade.
+- The drawer shows Saving, Saved or Not saved; table edits also toast. Network and server errors retry; refusals (4xx) don't.
+- Unsent changes stay in `localStorage` until the server confirms them, and are sent after a reload or new login. Closing the tab or logging out with unsent changes warns first; logout then discards them.
+- On a 409, if the server already holds your values it counts as saved. Otherwise a dialog shows yours and the saved ones, with Keep mine or Use saved.
+- A trade that was merged away shows its unsent text to copy or discard.
 
 ### Notes editor (T-7)
 
-- [Tiptap](https://tiptap.dev/blog/release-notes/introducing-bidirectional-markdown-support-in-tiptap) with its official `@tiptap/markdown` extension, matching the backend's `notes_md`. Enable only headings, lists, bold, italic, links and images.
-- On paste: show a placeholder, upload to `POST /trades/{id}/images`, then insert `/api/v1/images/{id}`. Never store base64 or temporary R2 URLs.
-- Check the 8 MB limit (8,000,000 bytes) and file type (PNG, JPEG, GIF, WebP) before upload.
-- Click an image to enlarge it in a Dialog.
-- Disable raw HTML and allow only `http`, `https` and `mailto` links.
-- Add a test that saving and reloading Markdown changes nothing.
+CodeMirror 6, with our own live preview in `features/journal/notes/` (decided in F4, replacing Tiptap, which can't show Markdown symbols).
+
+- The line with the cursor shows its Markdown symbols; other lines, and the whole note once you leave it, render. The saved text is exactly what you typed.
+- Renders headings, bold, italic, strikethrough, inline code, code blocks, quotes, lists, links and images. Anything else stays as text. Enter continues a list, Tab indents a list item, and Ctrl+B, I and K add bold, italic and a link.
+- Nothing from the note is turned into HTML. Only `http`, `https` and `mailto` links can be clicked, and only this app's image addresses are drawn.
+- Pasting or dropping an image checks its type (PNG, JPEG, GIF, WebP) and size (8,000,000 bytes), shows a placeholder that is never saved, uploads to `POST /trades/{id}/images` and inserts `![screenshot](/api/v1/images/{id})`. Never store base64 or temporary R2 URLs.
+- Opening a note draws each such line as `<img>`; the backend redirects it to a short-lived R2 link. Click to enlarge. Removing the line keeps the file.
+- Drag an image's bottom right corner to resize it, up to the width of the editor. The width is saved in the Markdown as Obsidian writes it, `![screenshot|420](…)`; delete the `|420` to go back to the default size.
 
 ### Connections and import
 
@@ -263,7 +266,7 @@ flowchart LR
 - A route guard calls `GET /auth/session`. Any 401 sends you to login and returns you afterwards, keeping drafts.
 - The session cookie is HttpOnly; the app stores no password, token or exchange secret (A-2, A-4). No secret goes into a `VITE_` variable.
 - `vercel.json` needs the `/api` rewrite first, then the single-page fallback.
-- The Content Security Policy is set in `vercel.json`, and `pnpm preview` sends the same headers. `img-src` must also allow the R2 host (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`), because image requests redirect there. Not added yet, so pasted images will not display until it is.
+- The Content Security Policy is set in `vercel.json`, and `pnpm preview` sends the same headers. `img-src` also allows `https://*.r2.cloudflarestorage.com` (any R2 account, decided in F4), because image requests redirect there.
 - Send `Cache-Control: no-store` on API responses so the Vercel CDN keeps no private data.
 - Vercel [times out proxied requests at 120 seconds](https://vercel.com/docs/limits). Test an image upload close to 8 MB through the rewrite; I did not confirm a body size limit.
 - **Decided:** no preview deployments. GitHub Actions deploys production after approval, and Vercel's Git deploys are off (`git.deploymentEnabled`).
@@ -285,7 +288,7 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, wh
 |Tables|`@tanstack/react-table`|9.3.1|
 |Calendar|`@daypicker/react` or `react-day-picker`|10.x|
 |Chart|`klinecharts`|10.1.1|
-|Editor|`@tiptap/react`, `@tiptap/markdown`|3.35.1|
+|Notes editor|`@codemirror/state`, `view`, `commands`, `language`, `lang-markdown`|6.7.6, 6.44.3, 6.11.2, 6.13.1, 6.5.3|
 |Forms|`react-hook-form`, `zod`|7.92.0, 4.6.7|
 |Numbers and dates|`decimal.js`, `date-fns`, `@date-fns/tz`|10.6.0, 4.4.0, 1.5.0|
 |API client|`@hey-api/openapi-ts`|0.99.0|
@@ -337,14 +340,14 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |F1. Exchanges and connections|Connections page: list, add (form built from `GET /exchanges`), rename, delete with optional erase|Add, rename and delete work from the browser|1, 2 (erase)|
 |F2. CSV import|CSV parse, row selection and import|Your sample imports from the browser|2|
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
-|F4. Details and journal|Fields, overrides, autosave, notes, images, export link|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
+|F4. Details and journal|Drawer, table editing, overrides, autosave, notes, images, export|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
 |F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|
 |F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
 
-**Note for F4 (bundle size):** `pnpm build` warns that the main JavaScript file is over 500 kB. After F1 it is 707 kB (228 kB gzipped), up from 628 kB (203 kB), which was already over. After F2 it is 721 kB (232 kB gzipped), and after F3, with the table, date picker and drag library, 929 kB (295 kB gzipped). This is acceptable for now. The notes editor is likely to add much more, so in F4 load it only on the trade details page, using TanStack Router's lazy loading (no new dependency), and do the same for the chart in F5. Don't raise Vite's warning limit to hide it.
+**Bundle size:** `pnpm build` warns that the main JavaScript file is over 500 kB: 707 kB after F1, 929 kB after F3 and 1,029 kB (327 kB gzipped) after F4. This is acceptable for now. The trade drawer and notes editor are a separate 337 kB (110 kB gzipped) file, loaded when a trade is first opened; load the chart the same way in F5. Don't raise Vite's warning limit to hide it.
 
 ### Tests that matter most
 
@@ -362,7 +365,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |Chart library falls short|Spike at the start of F5; keep it behind the wrapper|
 |Coinbase lacks an asset or has gaps|Say so on the chart; the page works without candles|
 |Spot and perpetual prices differ|Label the source and market type|
-|Markdown loses formatting|Limit editor features; round-trip tests|
+|Markdown loses formatting|The text is the document, so nothing rewrites it|
 |Fast-moving libraries (Table v9, DayPicker v10, Base UI)|Pin versions; prefer current docs|
 |Autosave conflicts between chart and form|One save queue|
 
@@ -377,7 +380,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |5|After a drag, what happens to overridden Expected RR or R?|Clear Expected RR; keep R and mark it|
 |6|May the chart move a stop to the profit side (for example, a trailed stop)?|No; the journal holds the initial stop used for R|
 |7|Which drawing tools must v1 have beyond the three? Do you need a measure tool or indicators such as EMA or VWAP?|Three tools, no indicators|
-|8|Notes: formatted editor, or Markdown with a preview?|Formatted editor|
+|8|Notes: formatted editor, or Markdown with a preview?|**Decided:** Markdown with live preview, like Obsidian|
 |9|Dark mode, light mode or both?|**Decided:** light only for now|
 |10|Calendar: week start, weekends, weekly totals? How many months at once?|Sunday start, show weekends, no weekly totals, up to 12 months|
 |11|What screen sizes do you use?|1280px and wider|

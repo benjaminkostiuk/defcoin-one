@@ -455,3 +455,28 @@ def test_deleting_a_connection(erase: bool, database_url: str) -> None:
     assert list(journals(database_url)) == ([] if erase else [first])
     # Images outlive their trade.
     assert image_trades(database_url) == [None if erase else first]
+
+
+@pytest.mark.parametrize(
+    ("saves", "version", "forced"),
+    [
+        ([], 0, False),
+        ([{"strategy": "breakout"}], 1, False),
+        ([{"force_breakeven": True}], 1, True),
+        ([{"force_breakeven": True}, {"force_breakeven": None}], 2, False),
+    ],
+)
+def test_list_rows_carry_what_a_save_needs(
+    saves: list[dict[str, Any]], version: int, forced: bool, database_url: str
+) -> None:
+    api = client(database_url)
+    trade_id = add_trade(database_url)
+    for number, body in enumerate(saves):
+        saved(api, trade_id, version=number, **body)
+
+    (row,) = get(api, "trades")["items"]
+    detail = get(api, f"trades/{trade_id}")
+
+    assert (row["journal_version"], row["force_breakeven"]) == (version, forced)
+    assert (detail["journal_version"], detail["force_breakeven"]) == (version, forced)
+    assert detail["journal"]["version"] == version

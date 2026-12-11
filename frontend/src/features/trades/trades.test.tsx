@@ -57,6 +57,8 @@ const trade = (id: string, values: Partial<TradeRow> = {}): TradeRow => ({
   mistakes: null,
   went_well: null,
   notes_preview: null,
+  journal_version: 0,
+  force_breakeven: false,
   ...values,
 });
 

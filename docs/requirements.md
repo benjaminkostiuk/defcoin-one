@@ -173,7 +173,7 @@ The side panel has Trades and Connections, plus sync status and log out. Trades 
 - **L-4** Past trades are paged (25, 50 or 100 rows).
 - **L-5** Filter past trades by open or close date with a range picker. Also filter by asset, direction, outcome, strategy and connection.
 - **L-6** Show totals for the filtered trades: count, net PnL, win rate and total R. Win rate excludes break-even trades.
-- **L-7** Edit journal fields on the details page only. Changes save automatically and show "Saved".
+- **L-7** Edit journal fields on the details page, or straight in a table cell. Changes save automatically and show "Saved". Notes are edited on the details page.
 - **L-8** Ongoing rows show unrealized PnL with its as-of time, when the API supplies it.
 
 ### Trade details

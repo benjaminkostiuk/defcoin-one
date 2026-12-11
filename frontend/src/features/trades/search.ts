@@ -43,6 +43,8 @@ const order = z.enum(["asc", "desc"]);
 
 export const tradesSearch = z.object({
   view: optional(z.literal("calendar")),
+  // The trade whose drawer is open.
+  trade: optional(z.guid()),
   instrument_id: optional(z.guid()),
   connection_id: optional(z.guid()),
   direction: optional(z.enum(["long", "short"])),

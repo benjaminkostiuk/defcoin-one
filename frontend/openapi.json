@@ -5100,6 +5100,14 @@
             ],
             "title": "Went Well"
           },
+          "journal_version": {
+            "type": "integer",
+            "title": "Journal Version"
+          },
+          "force_breakeven": {
+            "type": "boolean",
+            "title": "Force Breakeven"
+          },
           "open_value": {
             "type": "string",
             "title": "Open Value"
@@ -5195,6 +5203,8 @@
           "strategy",
           "mistakes",
           "went_well",
+          "journal_version",
+          "force_breakeven",
           "open_value",
           "margin_used",
           "equity_at_open",
@@ -5604,6 +5614,14 @@
             ],
             "title": "Went Well"
           },
+          "journal_version": {
+            "type": "integer",
+            "title": "Journal Version"
+          },
+          "force_breakeven": {
+            "type": "boolean",
+            "title": "Force Breakeven"
+          },
           "notes_preview": {
             "anyOf": [
               {
@@ -5649,6 +5667,8 @@
           "strategy",
           "mistakes",
           "went_well",
+          "journal_version",
+          "force_breakeven",
           "notes_preview"
         ],
         "title": "TradeRow"
