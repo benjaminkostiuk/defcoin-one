@@ -181,8 +181,8 @@ describe("tables", () => {
   });
 
   test.each([
-    ["perpetual_future", "Perp"],
-    ["perpetual_rwa_future", "Perp"],
+    ["perpetual_future", "Perpetual"],
+    ["perpetual_rwa_future", "Perpetual"],
     ["spot", "Spot"],
     ["dated_future", "dated future"],
   ])("tag a %s instrument %s", async (contract_type, tag) => {
@@ -218,7 +218,7 @@ describe("tables", () => {
     const cell = await assetCell("ANT", "perpetual_rwa_future");
 
     expect(cell.querySelector("img")).toBeNull();
-    expect(cell.textContent).toBe("AANTPerp");
+    expect(cell.textContent).toBe("AANTPerpetual");
   });
 
   test("fall back to a letter when there is no logo", async () => {
@@ -227,7 +227,7 @@ describe("tables", () => {
     fireEvent.error(cell.querySelector("img") as HTMLImageElement);
 
     expect(cell.querySelector("img")).toBeNull();
-    expect(cell.textContent).toBe("NNEWCOINPerp");
+    expect(cell.textContent).toBe("NNEWCOINPerpetual");
   });
 
   test("show totals for every matching trade", async () => {

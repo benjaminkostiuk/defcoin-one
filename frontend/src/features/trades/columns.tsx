@@ -22,6 +22,7 @@ export type TradeColumn = {
   /** Left out of the other table. */
   only?: TableKind;
   numeric?: boolean;
+  centered?: boolean;
   cell: (trade: TradeRow) => ReactNode;
 };
 
@@ -112,11 +113,13 @@ export const COLUMNS: TradeColumn[] = [
   {
     id: "direction",
     label: "Direction",
+    centered: true,
     cell: ({ direction }) => <DirectionTag direction={direction} />,
   },
   {
     id: "outcome",
     label: "Outcome",
+    centered: true,
     only: "past",
     cell: ({ outcome }) => (outcome ? <OutcomeTag outcome={outcome} /> : DASH),
   },

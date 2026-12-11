@@ -46,10 +46,16 @@ const definitions = (kind: TableKind) =>
   );
 
 const DEFINITIONS = { open: definitions("open"), past: definitions("past") };
-const NUMERIC = new Set(COLUMNS.filter((column) => column.numeric).map((column) => column.id));
+const ALIGN = new Map(
+  COLUMNS.map((column) => [
+    column.id,
+    column.numeric ? "text-right" : column.centered ? "text-center" : undefined,
+  ]),
+);
 
-// The first column stays in view while the rest scroll sideways (L-2).
-const PINNED = "sticky left-0 shadow-[inset_-1px_0_0_var(--border)]";
+// The first column stays in view while the rest scroll sideways (L-2). The tiny width keeps it
+// to its contents: spare room goes to the other columns.
+const PINNED = "sticky left-0 w-px shadow-[inset_-1px_0_0_var(--border)]";
 
 /** One table of trades. The server sorts and pages; this only shows what it sent (L-1 to L-3). */
 export function TradeTable({
@@ -115,7 +121,7 @@ export function TradeTable({
                     "sticky top-0 z-10 bg-muted",
                     index === 0 && PINNED,
                     index === 0 && "z-20",
-                    NUMERIC.has(header.column.id) && "text-right",
+                    ALIGN.get(header.column.id),
                   )}
                 >
                   {header.column.getCanSort() ? (
@@ -145,7 +151,7 @@ export function TradeTable({
                 className={cn(
                   index === 0 && PINNED,
                   index === 0 && "z-[1] bg-background group-hover/row:bg-muted",
-                  NUMERIC.has(cell.column.id) && "text-right",
+                  ALIGN.get(cell.column.id),
                 )}
               >
                 <table.FlexRender cell={cell} />

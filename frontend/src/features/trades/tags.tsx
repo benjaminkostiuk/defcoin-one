@@ -19,7 +19,7 @@ export const OUTCOMES = {
 };
 
 const MARKETS = {
-  perp: { label: "Perp", className: "bg-perp-tint text-perp" },
+  perp: { label: "Perpetual", className: "bg-perp-tint text-perp" },
   spot: { label: "Spot", className: "bg-spot-tint text-spot" },
 };
 
