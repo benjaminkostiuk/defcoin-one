@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import type { TradeDetail } from "@/client/types.gen";
 import { DRAFTS_KEY } from "@/features/journal/saveQueue";
 import { renderApp } from "@/test/renderApp";
@@ -130,10 +130,6 @@ function fakeJournal(initial: Partial<TradeDetail> = {}) {
       } as TradeDetail;
       return HttpResponse.json(state.trade);
     }),
-    // Registered after the one-trade handler above would otherwise match it.
-    http.get("*/api/v1/export/trades.csv", () =>
-      HttpResponse.text("id,asset\n1,BTC\n", { headers: { "Content-Type": "text/csv" } }),
-    ),
   );
   return state;
 }
@@ -492,22 +488,4 @@ describe("editing in the table", () => {
 
     expect(await drawer()).toBeTruthy();
   });
-});
-
-test("exports every trade as a file", async () => {
-  setup();
-  const blobs: Blob[] = [];
-  URL.createObjectURL = vi.fn((blob: Blob) => {
-    blobs.push(blob);
-    return "blob:trades";
-  });
-  URL.revokeObjectURL = vi.fn();
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  renderApp("/trades");
-
-  fireEvent.click(await screen.findByRole("button", { name: "Export CSV" }));
-
-  await waitFor(() => expect(click).toHaveBeenCalled());
-  expect(await blobs[0]?.text()).toBe("id,asset\n1,BTC\n");
-  click.mockRestore();
 });

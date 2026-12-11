@@ -187,7 +187,7 @@ Built in F3. A large List / Calendar switch sits centered at the top; open and p
 - Totals come from `GET /trades/summary`, never from the visible page (L-6).
 - **Opening a trade (F4):** a click on a row, or on the asset for keyboard users, opens its drawer.
 - **Editing in place (F4):** a click on stop loss, take profit, Expected RR, a result, Outcome, Strategy, Mistakes or Went well edits that cell without opening the trade. Enter or clicking away saves, Escape cancels, and a toast in the bottom right confirms it. The Notes cell opens the drawer at the notes. Outcome is changed by clicking its tag. Values you set are marked with a grey M; stop loss and take profit keep their source in words.
-- **Export (F4):** Export CSV downloads `GET /export/trades.csv`: every trade, whatever the filters (R-3). Notes hold image addresses, not pictures.
+- **Export (F4):** Export CSV, beside the past trades' column picker, downloads `GET /export/trades.csv` with the current filters and sort: every matching closed trade, not just the page on screen (R-3). It holds the columns shown, in their order, under the API's names (Asset gives `asset` and `contract_type`; the M and Est. marks are left out). Values are raw: unrounded numbers, duration in seconds, ET times with their offset. Notes are whole, with image addresses rather than pictures.
 
 ### Trade details and journal
 

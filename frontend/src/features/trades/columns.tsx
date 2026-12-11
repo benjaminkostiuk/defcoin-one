@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext } from "react";
-import type { TradeRow } from "@/client/types.gen";
+import type { ExportTradesData, TradeRow } from "@/client/types.gen";
 import { Badge } from "@/components/ui/badge";
 import type { NumberField } from "@/features/journal/fields";
 import { AssetIcon } from "@/features/trades/AssetIcon";
@@ -353,4 +353,20 @@ export function orderedColumns(kind: TableKind, order: string[]) {
   return columnsFor(kind)
     .slice(1)
     .sort((a, b) => rank(a) - rank(b));
+}
+
+type CsvColumn = NonNullable<NonNullable<ExportTradesData["query"]>["columns"]>[number];
+
+// Where the export's names differ from ours. The asset cell also shows the market.
+const CSV_NAMES: Partial<Record<string, CsvColumn[]>> = {
+  asset: ["asset", "contract_type"],
+  notes: ["notes_md"],
+};
+
+/** The export's columns for the past trades table as it is shown. */
+export function csvColumns({ order, hidden }: ColumnSettings): CsvColumn[] {
+  const shown = orderedColumns("past", order).filter(({ id }) => !hidden.includes(id));
+  return ["asset", ...shown.map(({ id }) => id)].flatMap(
+    (id) => CSV_NAMES[id] ?? [id as CsvColumn],
+  );
 }

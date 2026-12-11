@@ -2,10 +2,13 @@ import csv
 import io
 from datetime import datetime
 from decimal import Decimal
+from typing import Annotated, Any, Literal, get_args
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
+from sqlalchemy import ColumnElement
 
-from app.api.trades import trade_fields, trade_rows
+from app.api.schemas import TradeStatus
+from app.api.trades import DateFilters, Order, ScopeFilters, SortField, trade_fields, trade_rows
 from app.core.errors import error_responses
 from app.core.numbers import plain_decimal
 from app.db.session import database_session
@@ -15,7 +18,7 @@ from app.trades.view import TRADE_VIEW
 router = APIRouter(tags=["export"])
 
 # Each column and, where it differs, the value of `trade_fields` it comes from.
-COLUMNS = (
+Column = Literal[
     "id",
     "connection",
     "asset",
@@ -55,7 +58,8 @@ COLUMNS = (
     "mistakes",
     "went_well",
     "notes_md",
-)
+]
+COLUMNS: tuple[Column, ...] = get_args(Column)
 
 
 class CsvResponse(Response):
@@ -93,14 +97,37 @@ def cell(value: object) -> str:
         **error_responses(503),
     },
 )
-def export_trades(request: Request) -> CsvResponse:
-    """Oldest first, with your overrides applied. Times are ET, with their offset."""
+def export_trades(
+    request: Request,
+    scope: ScopeFilters,
+    dates: DateFilters,
+    status: TradeStatus | None = None,
+    sort: SortField | None = None,
+    order: Order = "desc",
+    # Which columns, in this order. All of them when left out.
+    columns: Annotated[list[Column] | None, Query(max_length=len(COLUMNS))] = None,
+) -> CsvResponse:
+    """Every matching trade, not a page of them, with your overrides applied.
+
+    Without `sort`, oldest opened first. Times are ET, with their offset.
+    """
     view = TRADE_VIEW.c
+    conditions = [*scope, *dates]
+    if status is not None:
+        conditions.append(view.status == status)
+    ordering: list[ColumnElement[Any]] = [view.opened_at, view.id]
+    if sort is not None:
+        # As the list sorts, so the file reads like the table.
+        column = view[sort]
+        direction = column.asc() if order == "asc" else column.desc()
+        ordering = [direction.nulls_last(), view.opened_at.desc(), view.id.desc()]
+    chosen = columns or COLUMNS
+
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(COLUMNS)
+    writer.writerow(chosen)
     with database_session(request.app.state.session_factory) as db:
-        for row in db.execute(trade_rows().order_by(view.opened_at, view.id)):
+        for row in db.execute(trade_rows().where(*conditions).order_by(*ordering)):
             values = trade_fields(row)
             instrument = values["instrument"]
             values.update(
@@ -108,7 +135,7 @@ def export_trades(request: Request) -> CsvResponse:
                 asset=instrument.base_asset,
                 contract_type=instrument.contract_type,
             )
-            writer.writerow([cell(values[name]) for name in COLUMNS])
+            writer.writerow([cell(values[name]) for name in chosen])
     return CsvResponse(
         output.getvalue(), headers={"Content-Disposition": 'attachment; filename="trades.csv"'}
     )

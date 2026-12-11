@@ -2878,8 +2878,290 @@
           "export"
         ],
         "summary": "Export Trades",
-        "description": "Oldest first, with your overrides applied. Times are ET, with their offset.",
+        "description": "Every matching trade, not a page of them, with your overrides applied.\n\nWithout `sort`, oldest opened first. Times are ET, with their offset.",
         "operationId": "export_trades",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "opened_at",
+                    "closed_at",
+                    "duration_seconds",
+                    "size",
+                    "open_price",
+                    "close_price",
+                    "stop_loss",
+                    "take_profit",
+                    "initial_risk",
+                    "gross_pnl",
+                    "fees",
+                    "funding",
+                    "net_pnl",
+                    "pnl_pct",
+                    "return_on_margin_pct",
+                    "return_on_equity_pct",
+                    "r_multiple",
+                    "expected_rr"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Order"
+            }
+          },
+          {
+            "name": "columns",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "id",
+                      "connection",
+                      "asset",
+                      "contract_type",
+                      "direction",
+                      "status",
+                      "close_reason",
+                      "opened_at",
+                      "closed_at",
+                      "duration_seconds",
+                      "size",
+                      "open_price",
+                      "close_price",
+                      "stop_loss",
+                      "stop_loss_source",
+                      "take_profit",
+                      "take_profit_source",
+                      "initial_risk",
+                      "gross_pnl",
+                      "fees",
+                      "funding",
+                      "net_pnl",
+                      "net_pnl_source",
+                      "pnl_pct",
+                      "pnl_pct_source",
+                      "return_on_margin_pct",
+                      "return_on_margin_pct_source",
+                      "return_on_equity_pct",
+                      "return_on_equity_pct_source",
+                      "r_multiple",
+                      "r_multiple_source",
+                      "expected_rr",
+                      "expected_rr_source",
+                      "outcome",
+                      "review_flags",
+                      "strategy",
+                      "mistakes",
+                      "went_well",
+                      "notes_md"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 39
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Columns"
+            }
+          },
+          {
+            "name": "connection_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "instrument_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "long",
+                    "short"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "win",
+                    "loss",
+                    "breakeven"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          },
+          {
+            "name": "date_field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "closed",
+                "opened"
+              ],
+              "type": "string",
+              "default": "closed",
+              "title": "Date Field"
+            }
+          },
+          {
+            "name": "from_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From Date"
+            }
+          },
+          {
+            "name": "to_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Date"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -2892,44 +3174,36 @@
             }
           },
           "401": {
-            "description": "Unauthorized",
             "content": {
               "text/csv": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unauthorized"
           },
           "422": {
-            "description": "Unprocessable Content",
             "content": {
               "text/csv": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Unprocessable Content"
           },
           "503": {
-            "description": "Service Unavailable",
             "content": {
               "text/csv": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            }
+            },
+            "description": "Service Unavailable"
           }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          },
-          {
-            "APIKeyCookie": []
-          }
-        ]
+        }
       }
     }
   },

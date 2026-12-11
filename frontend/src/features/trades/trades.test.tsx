@@ -571,3 +571,108 @@ describe("states", () => {
     expect(app.router.state.location.search).toEqual({ view: "calendar" });
   });
 });
+
+describe("export", () => {
+  /** What was asked for and what was saved. */
+  function fakeExport() {
+    const asked: URLSearchParams[] = [];
+    const saved: Blob[] = [];
+    server.use(
+      http.get("*/api/v1/export/trades.csv", ({ request }) => {
+        asked.push(new URL(request.url).searchParams);
+        return HttpResponse.text("asset\nBTC\n", { headers: { "Content-Type": "text/csv" } });
+      }),
+    );
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      saved.push(blob);
+      return "blob:trades";
+    });
+    URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    return { asked, saved };
+  }
+
+  const button = () => screen.findByRole("button", { name: "Export CSV" });
+
+  const exportFrom = async (address: string) => {
+    fakeTrades();
+    const { asked, saved } = fakeExport();
+    renderApp(address);
+    await table("Past trades");
+    fireEvent.click(await button());
+    await waitFor(() => expect(saved).toHaveLength(1));
+    return { query: asked[0] as URLSearchParams, file: saved[0] as Blob };
+  };
+
+  test.each<[string, Record<string, string>]>([
+    ["/trades", { status: "closed", sort: "closed_at", order: "desc" }],
+    [
+      `/trades?instrument_id=${BTC}&direction=short&outcome=loss&strategy=Breakout`,
+      {
+        instrument_id: BTC,
+        direction: "short",
+        outcome: "loss",
+        strategy: "Breakout",
+        status: "closed",
+        sort: "closed_at",
+        order: "desc",
+      },
+    ],
+    [
+      "/trades?date_field=opened&from_date=2026-05-04&sort=net_pnl&order=asc&page=2&page_size=25",
+      {
+        date_field: "opened",
+        from_date: "2026-05-04",
+        status: "closed",
+        sort: "net_pnl",
+        order: "asc",
+      },
+    ],
+    // The open table's sort has no say.
+    ["/trades?open_sort=size", { status: "closed", sort: "closed_at", order: "desc" }],
+  ])("asks for what %s shows, on every page", async (address, expected) => {
+    const { query, file } = await exportFrom(address);
+
+    query.delete("columns");
+    expect(Object.fromEntries(query)).toEqual(expected);
+    expect(await file.text()).toBe("asset\nBTC\n");
+  });
+
+  const shownByDefault = [
+    ...["asset", "contract_type", "direction", "outcome", "opened_at", "closed_at"],
+    ...["net_pnl", "r_multiple", "pnl_pct", "duration_seconds", "size", "open_price"],
+    ...["close_price", "stop_loss", "take_profit", "expected_rr", "initial_risk", "gross_pnl"],
+    ...["fees", "funding", "close_reason", "connection", "strategy", "mistakes", "went_well"],
+    ...["notes_md", "review_flags"],
+  ];
+
+  test.each<[string, { order: string[]; hidden: string[] } | undefined, string[]]>([
+    ["the usual columns", undefined, shownByDefault],
+    [
+      "your columns, in your order",
+      {
+        order: ["notes", "net_pnl", "direction"],
+        // The two returns are hidden by default, and a saved choice replaces the default.
+        hidden: [...shownByDefault, "return_on_margin_pct", "return_on_equity_pct"].filter(
+          (id) => !["net_pnl", "direction"].includes(id),
+        ),
+      },
+      // "notes_md" is hidden under the table's own name for it, "notes".
+      ["asset", "contract_type", "notes_md", "net_pnl", "direction"],
+    ],
+  ])("takes %s", async (_, past, expected) => {
+    if (past) localStorage.setItem("trades.preferences", JSON.stringify({ past }));
+
+    const { query } = await exportFrom("/trades");
+
+    expect(query.getAll("columns")).toEqual(expected);
+  });
+
+  test("is off when no past trade matches", async () => {
+    fakeTrades({ past: [] });
+    renderApp("/trades?outcome=win");
+    await screen.findByText("No trades match these filters.");
+
+    expect(await button()).toHaveProperty("disabled", true);
+  });
+});

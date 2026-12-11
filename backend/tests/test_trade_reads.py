@@ -317,6 +317,64 @@ def test_export(database_url: str) -> None:
     assert (still_open["closed_at"], still_open["net_pnl"]) == ("", "")
 
 
+def exported(api: TestClient, **params: Any) -> list[dict[str, str]]:
+    response = api.get("/api/v1/export/trades.csv", params=params, headers=BEARER)
+    assert response.status_code == 200
+    return list(csv.DictReader(io.StringIO(response.text)))
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        ({"status": "closed"}, ["win", "loss", "flat"]),
+        ({"status": "closed", "direction": "short"}, ["loss"]),
+        ({"strategy": "BREAKOUT"}, ["win", "flat"]),
+        ({"date_field": "opened", "from_date": "2026-01-06", "to_date": "2026-01-06"}, ["loss"]),
+        ({"status": "closed", "sort": "net_pnl", "order": "asc"}, ["loss", "flat", "win"]),
+        ({"status": "closed", "sort": "closed_at"}, ["flat", "loss", "win"]),
+        ({"sort": "closed_at", "order": "asc"}, ["win", "loss", "flat", "open"]),
+        ({"status": "closed", "outcome": "win", "direction": "short"}, []),
+    ],
+)
+def test_export_follows_the_list(
+    params: dict[str, str], expected: list[str], database_url: str
+) -> None:
+    api, ids = seeded(database_url)
+    names = {trade_id: name for name, trade_id in ids.items()}
+
+    rows = exported(api, columns=["id"], **params)
+
+    assert [names[row["id"]] for row in rows] == expected
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [["asset"], ["net_pnl", "asset", "notes_md"], ["strategy", "closed_at", "contract_type"]],
+)
+def test_export_has_the_columns_asked_for(columns: list[str], database_url: str) -> None:
+    api, _ = seeded(database_url)
+
+    rows = exported(api, columns=columns)
+
+    assert len(rows) == 4
+    assert all(list(row) == columns for row in rows)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"columns": "password"},
+        {"columns": ["asset"] * (len(COLUMNS) + 1)},
+        {"sort": "strategy"},
+        {"status": "pending"},
+    ],
+)
+def test_refused_exports(params: dict[str, Any], database_url: str) -> None:
+    response = client(database_url).get("/api/v1/export/trades.csv", params=params, headers=BEARER)
+
+    assert response.status_code == 422
+
+
 @pytest.mark.parametrize(
     ("value", "escaped"),
     [

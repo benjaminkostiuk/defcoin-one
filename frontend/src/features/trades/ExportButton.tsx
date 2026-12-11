@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { exportTrades } from "@/client/sdk.gen";
+import type { ExportTradesData } from "@/client/types.gen";
 import { Button } from "@/components/ui/button";
 import { toasts } from "@/components/ui/toast";
 
@@ -14,11 +15,17 @@ function save(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url));
 }
 
-/** Every trade and journal field as CSV (R-3). Filters don't apply. */
-export function ExportButton() {
+/** The past trades the filters match, as CSV (R-3). */
+export function ExportButton({
+  query,
+  disabled,
+}: {
+  query: NonNullable<ExportTradesData["query"]>;
+  disabled: boolean;
+}) {
   const download = useMutation({
     mutationFn: async () => {
-      const { data } = await exportTrades({ throwOnError: true, parseAs: "text" });
+      const { data } = await exportTrades({ query, throwOnError: true, parseAs: "text" });
       save("trades.csv", data);
     },
     onError: () => toasts.add({ title: "Couldn't export your trades", type: "error" }),
@@ -26,8 +33,9 @@ export function ExportButton() {
   return (
     <Button
       variant="outline"
-      title="All trades, whatever the filters"
-      disabled={download.isPending}
+      size="sm"
+      title="Past trades matching the filters, with the columns shown"
+      disabled={disabled || download.isPending}
       onClick={() => download.mutate()}
     >
       <Download aria-hidden />
