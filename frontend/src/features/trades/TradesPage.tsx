@@ -1,7 +1,6 @@
 import { getRouteApi, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ExportButton } from "@/features/trades/ExportButton";
 import { usePreferences } from "@/features/trades/preferences";
 import type { TradesSearch } from "@/features/trades/search";
 import { TradeList } from "@/features/trades/TradeList";
@@ -69,9 +68,6 @@ export function TradesPage() {
               Calendar
             </TabsTrigger>
           </TabsList>
-          <div className="justify-self-end">
-            <ExportButton />
-          </div>
         </div>
         <TabsContent value="list">
           <TradeList

@@ -433,7 +433,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `GET /trades/{id}/candles?interval=5m` (Phase 5) | Proxied public candles with source name (T-6)                                |
 | `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |
 | `GET /images/{id}`                     | Check login, redirect to a short-lived R2 URL (A-7)                                    |
-| `GET /export/trades.csv`               | All trades and journal fields (R-3)                                                    |
+| `GET /export/trades.csv`               | CSV of trades and journal fields (R-3): the list's filters, `status` and sort, and `columns` in order; with none, everything, oldest first |
 
 `from_date` and `to_date` are ET days, both included. Sorting puts blanks last in either direction; the default is newest closed first.
 

@@ -13,13 +13,15 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ColumnPicker } from "@/features/trades/ColumnPicker";
-import { DateStyleContext } from "@/features/trades/columns";
+import { csvColumns, DateStyleContext } from "@/features/trades/columns";
 import { DateFormatSelect } from "@/features/trades/DateFormatSelect";
 import { type OpenTrade, OpenTradeContext } from "@/features/trades/EditableCell";
+import { ExportButton } from "@/features/trades/ExportButton";
 import { Filters } from "@/features/trades/Filters";
 import type { Preferences } from "@/features/trades/preferences";
 import {
   DEFAULT_PAGE_SIZE,
+  exportQuery,
   filtersOf,
   hasFilters,
   NO_FILTERS,
@@ -251,12 +253,18 @@ export function TradeList({
               <h2 id="past-trades" className="font-semibold text-2xl">
                 Past trades
               </h2>
-              <ColumnPicker
-                kind="past"
-                name="past trades"
-                settings={preferences.past}
-                onChange={(past) => setPreferences({ past })}
-              />
+              <div className="flex items-center gap-2">
+                <ColumnPicker
+                  kind="past"
+                  name="past trades"
+                  settings={preferences.past}
+                  onChange={(past) => setPreferences({ past })}
+                />
+                <ExportButton
+                  query={{ ...exportQuery(search), columns: csvColumns(preferences.past) }}
+                  disabled={!pastTrades.data?.total}
+                />
+              </div>
             </div>
             <Filters
               search={search}

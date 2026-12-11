@@ -220,7 +220,7 @@ Only you can see or change data, and nothing you typed should be lost.
 
 - **R-1** Sync runs even when no browser is open.
 - **R-2** Back up the database and images daily, with a tested way to restore.
-- **R-3** Ability to export all trades and journal fields to CSV.
+- **R-3** Export past trades to CSV: those the list's filters match, with the columns shown, in their order. The API can still export all trades and journal fields.
 - **R-4** With 5,000 trades, the list and calendar load within 2 seconds.
 
 ## Later versions

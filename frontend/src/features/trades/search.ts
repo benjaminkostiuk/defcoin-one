@@ -118,6 +118,13 @@ export const pastQuery = (search: TradesSearch) => ({
   page_size: search.page_size ?? DEFAULT_PAGE_SIZE,
 });
 
+/** Every past trade the filters match, in the table's order. Pages don't apply. */
+export const exportQuery = (search: TradesSearch) => ({
+  ...filtersOf(search),
+  ...pastSort(search),
+  status: "closed" as const,
+});
+
 export const openQuery = (search: TradesSearch) => ({
   ...openSort(search),
   status: "open" as const,
