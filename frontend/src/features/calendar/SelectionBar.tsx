@@ -5,10 +5,10 @@ import { LoadError } from "@/components/LoadError";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Period, Scope } from "@/features/calendar/MonthCalendar";
-import { TradeLine } from "@/features/calendar/TradeLine";
+import { TradesTable } from "@/features/calendar/TradesTable";
 import type { OpenTrade } from "@/features/trades/EditableCell";
 import { Totals } from "@/features/trades/Totals";
-import { type DateStyle, formatDay, formatTradeTimeET } from "@/lib/time";
+import { type DateStyle, formatDay } from "@/lib/time";
 
 const PAGE = 100;
 
@@ -48,24 +48,13 @@ function PeriodTrades({
   const { items, total } = trades.data;
   return (
     <div className="flex flex-col gap-2">
-      <ul aria-label="Trades in this period" className="max-h-64 overflow-y-auto rounded-md border">
-        {items.map((trade) => (
-          <li key={trade.id} className="border-b last:border-b-0">
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-              onClick={() => onOpen(trade.id)}
-            >
-              <span className="w-40 shrink-0 text-muted-foreground text-xs tabular-nums">
-                {trade.closed_at ? formatTradeTimeET(trade.closed_at, dateStyle) : "—"}
-              </span>
-              <span className="min-w-0 flex-1">
-                <TradeLine trade={trade} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+      <TradesTable
+        label="Trades in this period"
+        trades={items}
+        dateStyle={dateStyle}
+        onOpen={onOpen}
+        containerClassName="max-h-64 overflow-y-auto rounded-md border"
+      />
       {total > PAGE && (
         <div className="flex items-center justify-between text-sm">
           <p className="text-muted-foreground">

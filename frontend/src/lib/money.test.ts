@@ -6,6 +6,7 @@ import {
   formatPrice,
   formatR,
   formatRatio,
+  formatWholeMoney,
 } from "@/lib/money";
 
 test.each([
@@ -48,4 +49,23 @@ test.each([
   ["104.6", 0, "105"],
 ])("the price %s at %i places is %s", (value, decimals, expected) => {
   expect(formatPrice(value, decimals)).toBe(expected);
+});
+
+test.each([
+  ["12.4", "+$12"],
+  ["12.5", "+$13"],
+  ["-8.1", "-$8"],
+  ["-8.5", "-$9"],
+  ["1234.99", "+$1,235"],
+  // A result that rounds to nothing has no sign.
+  ["0.3", "$0"],
+  ["-0.3", "$0"],
+  ["0", "$0"],
+  ["9007199254740993.4", "+$9,007,199,254,740,993"],
+])("a day of %s reads %s in whole dollars", (value, expected) => {
+  expect(formatWholeMoney(value, { signed: true })).toBe(expected);
+});
+
+test("whole dollars unsigned drop a gain's plus", () => {
+  expect(formatWholeMoney("1234.4")).toBe("$1,234");
 });

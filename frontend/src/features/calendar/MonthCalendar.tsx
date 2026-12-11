@@ -14,7 +14,7 @@ import type { CalendarDay, CalendarMonth } from "@/client/types.gen";
 import { Calendar } from "@/components/ui/calendar";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TradeLine } from "@/features/calendar/TradeLine";
+import { TradesTable } from "@/features/calendar/TradesTable";
 import { amountOf, formatUnit, signColor, type Unit } from "@/features/calendar/units";
 import type { scopeOf } from "@/features/trades/search";
 import { OUTCOMES } from "@/features/trades/tags";
@@ -91,16 +91,12 @@ function DayDetails({ date, day }: { date: string; day: CalendarDay }) {
       {trades.isPending && <Skeleton className="h-8" />}
       {trades.isError && <p className="text-muted-foreground">Couldn't load these trades.</p>}
       {items.length > 0 && (
-        <ul aria-label="Trades" className="flex flex-col gap-1.5 border-t pt-2">
-          {items.slice(0, LISTED).map((trade) => (
-            <li key={trade.id}>
-              <TradeLine trade={trade} />
-            </li>
-          ))}
+        <div className="flex flex-col gap-1 border-t pt-1">
+          <TradesTable label="Trades" trades={items.slice(0, LISTED)} />
           {trades.data && trades.data.total > LISTED && (
-            <li className="text-muted-foreground">+{trades.data.total - LISTED} more</li>
+            <p className="px-2 text-muted-foreground">+{trades.data.total - LISTED} more</p>
           )}
-        </ul>
+        </div>
       )}
     </div>
   );
@@ -113,12 +109,13 @@ const fontFor = (text: string) => {
   return text.length <= 9 ? "text-[length:max(7px,2cqw)]" : "text-[length:max(7px,1.7cqw)]";
 };
 
-/** A day's result as a colored circle. The sign, and "BE", say the same as the color. */
+/** A day's result as a colored circle. The sign says the same as the color. */
 function Bubble({ day, unit }: { day: CalendarDay; unit: Unit }) {
   const outcome = unit === "usd" ? day.net_pnl_outcome : day.r_outcome;
   // R covers only some of the day's trades.
   const partial = unit === "r" && day.missing_r > 0 && day.missing_r < day.trades;
-  const text = formatUnit(amountOf(day, unit), unit);
+  // Whole dollars: a circle has little room.
+  const text = formatUnit(amountOf(day, unit), unit, { whole: true });
   return (
     <span
       className={cn(
@@ -127,11 +124,6 @@ function Bubble({ day, unit }: { day: CalendarDay; unit: Unit }) {
         outcome ? OUTCOMES[outcome].tag : "bg-muted text-muted-foreground",
       )}
     >
-      {outcome === "breakeven" && (
-        <abbr title="Break-even" className="text-[length:max(6px,1.6cqw)] no-underline opacity-70">
-          BE
-        </abbr>
-      )}
       {text}
       {partial && (
         <abbr
@@ -197,7 +189,7 @@ function DayCell({
   return (
     <HoverCard>
       <HoverCardTrigger delay={250} closeDelay={80} render={button} />
-      <HoverCardContent side="top" className="w-96">
+      <HoverCardContent side="top" className="w-[34rem]">
         <DayDetails date={date} day={data} />
       </HoverCardContent>
     </HoverCard>

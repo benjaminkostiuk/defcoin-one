@@ -286,14 +286,15 @@ describe("days", () => {
       within(january).getByRole("button", {
         name: new RegExp(`${date}|${Number(date.slice(8))}[a-z]*,`),
       });
-    await waitFor(() => expect(within(january).getByText("+$12.40")).toBeTruthy());
+    await waitFor(() => expect(within(january).getByText("+$12")).toBeTruthy());
 
-    expect(within(january).getByText("-$8.10").className).toContain("bg-loss-tint");
-    expect(within(january).getByText("-$8.10").className).toContain("rounded-full");
-    expect(within(january).getByText("+$12.40").className).toContain("bg-win-tint");
-    const flat = within(january).getByText("+$0.30");
+    expect(within(january).getByText("-$8").className).toContain("bg-loss-tint");
+    expect(within(january).getByText("-$8").className).toContain("rounded-full");
+    expect(within(january).getByText("+$12").className).toContain("bg-win-tint");
+    const flat = within(january).getByText("$0");
     expect(flat.className).toContain("bg-breakeven-tint");
-    expect(within(flat).getByText("BE")).toBeTruthy();
+    // No word on the circle itself; its name for a screen reader says break-even.
+    expect(within(flat).queryByText("BE")).toBeNull();
     expect(text).toBeTypeOf("function");
   });
 
@@ -376,9 +377,14 @@ describe("a day's hover card", () => {
     fireEvent.mouseEnter(button);
     fireEvent.pointerMove(button, { pointerType: "mouse" });
 
-    const card = await screen.findByRole("list", { name: "Trades" }, { timeout: 3000 });
-    // Two trades, then the note that there are more.
-    expect(within(card).getAllByRole("listitem")).toHaveLength(3);
+    const card = await screen.findByRole("table", { name: "Trades" }, { timeout: 3000 });
+    // The headings, then the two trades; the note that there are more sits under it.
+    expect(within(card).getAllByRole("row")).toHaveLength(3);
+    expect(
+      within(card)
+        .getAllByRole("columnheader")
+        .map((heading) => heading.textContent),
+    ).toEqual(["Asset", "Direction", "Net PnL", "R", "Outcome"]);
     const query = asked.list.find((candidate) => candidate.get("from_date") === "2026-01-05");
     expect(Object.fromEntries(query ?? [])).toMatchObject({
       status: "closed",
@@ -486,8 +492,13 @@ describe("totalling a period", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Show 3 trades" }));
 
-    const list = await screen.findByRole("list", { name: "Trades in this period" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    const list = await screen.findByRole("table", { name: "Trades in this period" });
+    expect(within(list).getAllByRole("row")).toHaveLength(3);
+    expect(
+      within(list)
+        .getAllByRole("columnheader")
+        .map((heading) => heading.textContent),
+    ).toEqual(["Closed (ET)", "Asset", "Direction", "Net PnL", "R", "Outcome"]);
     const query = asked.list.at(-1);
     expect(query?.get("from_date")).toBe("2026-01-05");
     expect(query?.get("sort")).toBe("closed_at");
