@@ -15,8 +15,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ColumnPicker } from "@/features/trades/ColumnPicker";
 import { DateStyleContext } from "@/features/trades/columns";
 import { DateFormatSelect } from "@/features/trades/DateFormatSelect";
+import { type OpenTrade, OpenTradeContext } from "@/features/trades/EditableCell";
 import { Filters } from "@/features/trades/Filters";
-import { usePreferences } from "@/features/trades/preferences";
+import type { Preferences } from "@/features/trades/preferences";
 import {
   DEFAULT_PAGE_SIZE,
   filtersOf,
@@ -107,8 +108,19 @@ function Pagination({
 }
 
 /** Ongoing and past trades (L-1). */
-export function TradeList({ search, onChange }: { search: TradesSearch; onChange: Change }) {
-  const [preferences, setPreferences] = usePreferences();
+export function TradeList({
+  search,
+  onChange,
+  onOpen,
+  preferences,
+  onPreferences: setPreferences,
+}: {
+  search: TradesSearch;
+  onChange: Change;
+  onOpen: OpenTrade;
+  preferences: Preferences;
+  onPreferences: (change: Partial<Preferences>) => void;
+}) {
   const past = pastQuery(search);
   // The rows on screen stay until the next ones arrive.
   const openTrades = useQuery({
@@ -211,53 +223,58 @@ export function TradeList({ search, onChange }: { search: TradesSearch; onChange
 
   return (
     <DateStyleContext value={preferences.dateStyle}>
-      <div className="flex flex-col gap-6">
-        <DateFormatSelect
-          value={preferences.dateStyle}
-          onChange={(dateStyle) => setPreferences({ dateStyle })}
-        />
-
-        <section aria-labelledby="open-trades" className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-4">
-            <h2 id="open-trades" className="font-semibold text-2xl">
-              Open trades
-              {openTrades.data && ` (${openTrades.data.total})`}
-            </h2>
-            <ColumnPicker
-              kind="open"
-              name="open trades"
-              settings={preferences.open}
-              onChange={(open) => setPreferences({ open })}
-            />
-          </div>
-          {openSection()}
-        </section>
-
-        <section aria-labelledby="past-trades" className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-4">
-            <h2 id="past-trades" className="font-semibold text-2xl">
-              Past trades
-            </h2>
-            <ColumnPicker
-              kind="past"
-              name="past trades"
-              settings={preferences.past}
-              onChange={(past) => setPreferences({ past })}
-            />
-          </div>
-          <Filters
-            search={search}
-            dateStyle={preferences.dateStyle}
-            // Different filters mean different pages.
-            onChange={(change) => onChange({ ...change, page: undefined })}
+      <OpenTradeContext value={onOpen}>
+        <div className="flex flex-col gap-6">
+          <DateFormatSelect
+            value={preferences.dateStyle}
+            onChange={(dateStyle) => setPreferences({ dateStyle })}
           />
-          {summary.data && <Totals summary={summary.data} />}
-          {summary.isError && (
-            <LoadError message="Couldn't load the totals." onRetry={() => void summary.refetch()} />
-          )}
-          {pastSection()}
-        </section>
-      </div>
+
+          <section aria-labelledby="open-trades" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="open-trades" className="font-semibold text-2xl">
+                Open trades
+                {openTrades.data && ` (${openTrades.data.total})`}
+              </h2>
+              <ColumnPicker
+                kind="open"
+                name="open trades"
+                settings={preferences.open}
+                onChange={(open) => setPreferences({ open })}
+              />
+            </div>
+            {openSection()}
+          </section>
+
+          <section aria-labelledby="past-trades" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-4">
+              <h2 id="past-trades" className="font-semibold text-2xl">
+                Past trades
+              </h2>
+              <ColumnPicker
+                kind="past"
+                name="past trades"
+                settings={preferences.past}
+                onChange={(past) => setPreferences({ past })}
+              />
+            </div>
+            <Filters
+              search={search}
+              dateStyle={preferences.dateStyle}
+              // Different filters mean different pages.
+              onChange={(change) => onChange({ ...change, page: undefined })}
+            />
+            {summary.data && <Totals summary={summary.data} />}
+            {summary.isError && (
+              <LoadError
+                message="Couldn't load the totals."
+                onRetry={() => void summary.refetch()}
+              />
+            )}
+            {pastSection()}
+          </section>
+        </div>
+      </OpenTradeContext>
     </DateStyleContext>
   );
 }

@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from "react";
 import type { TradeRow } from "@/client/types.gen";
 import { Badge } from "@/components/ui/badge";
+import type { NumberField } from "@/features/journal/fields";
 import { AssetIcon } from "@/features/trades/AssetIcon";
 import { DirectionTag, MarketTag, OUTCOMES, OutcomeTag } from "@/features/trades/tags";
 import {
@@ -23,15 +24,26 @@ export type TradeColumn = {
   only?: TableKind;
   numeric?: boolean;
   centered?: boolean;
+  /** How the cell is changed in place, for what you can change. */
+  edit?: Editor;
   cell: (trade: TradeRow) => ReactNode;
 };
+
+export type Editor =
+  | { kind: "number"; field: NumberField }
+  | { kind: "text"; field: "went_well" | "mistakes" }
+  | { kind: "outcome" | "strategy" | "notes" };
 
 export const DateStyleContext = createContext<DateStyle>("numeric");
 
 const DASH = "—";
 const LEVEL_SOURCES = { manual: "Manual", exchange: "Exchange", estimated: "Est." };
-const CLOSE_REASONS = { trade: "Trade", liquidation: "Liquidation", settlement: "Settlement" };
-const REVIEW_FLAGS: Record<string, string> = {
+export const CLOSE_REASONS = {
+  trade: "Trade",
+  liquidation: "Liquidation",
+  settlement: "Settlement",
+};
+export const REVIEW_FLAGS: Record<string, string> = {
   incomplete_history: "Incomplete history",
   merged_journals: "Merged journals",
 };
@@ -67,21 +79,34 @@ function Level({ trade, name }: { trade: TradeRow; name: "stop_loss" | "take_pro
   );
 }
 
+/** Marks a value you set yourself. Short, to keep the columns narrow; hovering spells it out. */
+function Manual({ show }: { show: boolean }) {
+  return show ? (
+    <abbr title="Manual" className="mr-1.5 text-muted-foreground text-xs no-underline">
+      M
+    </abbr>
+  ) : null;
+}
+
 /** A result takes the color of the trade's outcome (O-2). Its sign says the same. */
 function Result({
   trade,
-  value,
+  name,
   format,
 }: {
   trade: TradeRow;
-  value: string | null;
+  name: "net_pnl" | "r_multiple" | "pnl_pct" | "return_on_margin_pct" | "return_on_equity_pct";
   format: (value: string) => string;
 }) {
+  const value = trade[name];
   if (value === null) return DASH;
   return (
-    <span className={trade.outcome ? OUTCOMES[trade.outcome].text : undefined}>
-      {format(value)}
-    </span>
+    <>
+      <Manual show={trade.sources[name] === "manual"} />
+      <span className={trade.outcome ? OUTCOMES[trade.outcome].text : undefined}>
+        {format(value)}
+      </span>
+    </>
   );
 }
 
@@ -121,7 +146,13 @@ export const COLUMNS: TradeColumn[] = [
     label: "Outcome",
     centered: true,
     only: "past",
-    cell: ({ outcome }) => (outcome ? <OutcomeTag outcome={outcome} /> : DASH),
+    edit: { kind: "outcome" },
+    cell: ({ outcome, force_breakeven }) => (
+      <>
+        <Manual show={force_breakeven} />
+        {outcome ? <OutcomeTag outcome={outcome} /> : DASH}
+      </>
+    ),
   },
   {
     id: "opened_at",
@@ -139,21 +170,24 @@ export const COLUMNS: TradeColumn[] = [
     label: "Net PnL",
     only: "past",
     numeric: true,
-    cell: (trade) => <Result trade={trade} value={trade.net_pnl} format={signedMoney} />,
+    edit: { kind: "number", field: "net_pnl" },
+    cell: (trade) => <Result trade={trade} name="net_pnl" format={signedMoney} />,
   },
   {
     id: "r_multiple",
     label: "R",
     only: "past",
     numeric: true,
-    cell: (trade) => <Result trade={trade} value={trade.r_multiple} format={formatR} />,
+    edit: { kind: "number", field: "r_multiple" },
+    cell: (trade) => <Result trade={trade} name="r_multiple" format={formatR} />,
   },
   {
     id: "pnl_pct",
     label: "PnL %",
     only: "past",
     numeric: true,
-    cell: (trade) => <Result trade={trade} value={trade.pnl_pct} format={formatPercent} />,
+    edit: { kind: "number", field: "pnl_pct" },
+    cell: (trade) => <Result trade={trade} name="pnl_pct" format={formatPercent} />,
   },
   {
     // There is no price source yet, so this stays blank (L-8).
@@ -189,19 +223,27 @@ export const COLUMNS: TradeColumn[] = [
     id: "stop_loss",
     label: "Stop loss",
     numeric: true,
+    edit: { kind: "number", field: "stop_loss" },
     cell: (trade) => <Level trade={trade} name="stop_loss" />,
   },
   {
     id: "take_profit",
     label: "Take profit",
     numeric: true,
+    edit: { kind: "number", field: "take_profit" },
     cell: (trade) => <Level trade={trade} name="take_profit" />,
   },
   {
     id: "expected_rr",
     label: "Expected RR",
     numeric: true,
-    cell: ({ expected_rr }) => orDash(expected_rr, formatRatio),
+    edit: { kind: "number", field: "expected_rr" },
+    cell: ({ expected_rr, sources }) => (
+      <>
+        <Manual show={sources.expected_rr === "manual"} />
+        {orDash(expected_rr, formatRatio)}
+      </>
+    ),
   },
   {
     id: "initial_risk",
@@ -223,18 +265,16 @@ export const COLUMNS: TradeColumn[] = [
     label: "Return on margin",
     only: "past",
     numeric: true,
-    cell: (trade) => (
-      <Result trade={trade} value={trade.return_on_margin_pct} format={formatPercent} />
-    ),
+    edit: { kind: "number", field: "return_on_margin_pct" },
+    cell: (trade) => <Result trade={trade} name="return_on_margin_pct" format={formatPercent} />,
   },
   {
     id: "return_on_equity_pct",
     label: "Return on equity",
     only: "past",
     numeric: true,
-    cell: (trade) => (
-      <Result trade={trade} value={trade.return_on_equity_pct} format={formatPercent} />
-    ),
+    edit: { kind: "number", field: "return_on_equity_pct" },
+    cell: (trade) => <Result trade={trade} name="return_on_equity_pct" format={formatPercent} />,
   },
   {
     id: "close_reason",
@@ -249,12 +289,28 @@ export const COLUMNS: TradeColumn[] = [
       <Text value={connection.deleted ? `${connection.nickname} (deleted)` : connection.nickname} />
     ),
   },
-  { id: "strategy", label: "Strategy", cell: ({ strategy }) => <Text value={strategy} /> },
-  { id: "mistakes", label: "Mistakes", cell: ({ mistakes }) => <Text value={mistakes} /> },
-  { id: "went_well", label: "Went well", cell: ({ went_well }) => <Text value={went_well} /> },
+  {
+    id: "strategy",
+    label: "Strategy",
+    edit: { kind: "strategy" },
+    cell: ({ strategy }) => <Text value={strategy} />,
+  },
+  {
+    id: "mistakes",
+    label: "Mistakes",
+    edit: { kind: "text", field: "mistakes" },
+    cell: ({ mistakes }) => <Text value={mistakes} />,
+  },
+  {
+    id: "went_well",
+    label: "Went well",
+    edit: { kind: "text", field: "went_well" },
+    cell: ({ went_well }) => <Text value={went_well} />,
+  },
   {
     id: "notes",
     label: "Notes",
+    edit: { kind: "notes" },
     cell: ({ notes_preview }) => <Text value={notes_preview} />,
   },
   {

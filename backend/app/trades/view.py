@@ -106,6 +106,8 @@ def build_view() -> Subquery:
             case((closed, journal.r_multiple)).label("manual_r_multiple"),
             journal.expected_rr.label("manual_expected_rr"),
             func.coalesce(journal.force_breakeven, false()).label("force_breakeven"),
+            # 0 until the first save, as the journal reports it.
+            func.coalesce(journal.version, 0).label("journal_version"),
             journal.strategy,
             journal.mistakes,
             journal.went_well,

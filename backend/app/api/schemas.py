@@ -357,6 +357,10 @@ class TradeBase(BaseModel):
     strategy: str | None
     mistakes: str | None
     went_well: str | None
+    # What a save of this trade's journal must send back. 0 until the first save.
+    journal_version: int
+    # Whether the outcome was set to break-even by hand.
+    force_breakeven: bool
 
 
 class TradeRow(TradeBase):

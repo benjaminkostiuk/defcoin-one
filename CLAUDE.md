@@ -26,8 +26,8 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 |---|---|
 | Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3, `cryptography`, `argon2-cffi`, uv |
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
-| Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
-| Frontend libs (proposed) | Tiptap (Markdown); `decimal.js`; `date-fns` + `@date-fns/tz` |
+| Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); CodeMirror 6 (notes, with our own Markdown live preview); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
+| Frontend libs (proposed) | `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart (proposed) | KLineChart v10, pending spike (frontend phase F5); fallback Lightweight Charts |
 | Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
@@ -133,17 +133,17 @@ pnpm build
 - Exchange adapters are pure (parse/fetch only); shared code does all DB writes. A new exchange must not change trade tables or screens.
 - The frontend calls the API only through the generated client, on relative `/api/v1` paths. No hand-written API types.
 - API changes are additive (frontend and backend deploy separately).
-- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store. Display choices (table columns, date format) are kept in `localStorage`.
+- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store. Display choices (table columns, date format) and unsent journal edits are kept in `localStorage`.
 - Server handles sort, filter, paging and totals.
 - Chart library code stays in `features/chart/` behind our `TradeChart` interface.
-- All journal edits (form and chart) go through one save queue per trade, with `version` checks (409 on stale).
+- All journal edits (drawer, table and chart) go through one save queue (`features/journal/saveQueue.ts`), with `version` checks (409 on stale).
 
 **Security**
 - Every route requires a session or script key, except login and health check. Add new routes to the protected router in `app/main.py`. Check `Origin` on login and on cookie-authenticated writes; API key requests skip it.
 - Exchange secrets: AES-256-GCM, row-bound AAD, key only in backend env. Never return, log or echo them. Request models use `SecretStr`.
 - Read-only exchange keys only. Exchange hosts are fixed in code.
 - No secrets in the repo, in `VITE_` variables or in browser storage.
-- Sanitize Markdown; no raw HTML. Validate image type by content; reject SVG; 8 MB limit. Screenshots are never deleted.
+- Never turn note text into HTML; draw only this app's image addresses. Validate image type by content; reject SVG; 8 MB limit. Screenshots are never deleted.
 - Disable `/docs` and `/openapi.json` in production.
 
 ## Code style
