@@ -1,6 +1,7 @@
 import { getRouteApi, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CalendarView } from "@/features/calendar/CalendarView";
 import { usePreferences } from "@/features/trades/preferences";
 import type { TradesSearch } from "@/features/trades/search";
 import { TradeList } from "@/features/trades/TradeList";
@@ -79,7 +80,13 @@ export function TradesPage() {
           />
         </TabsContent>
         <TabsContent value="calendar">
-          <p className="text-muted-foreground">The calendar view isn't built yet.</p>
+          <CalendarView
+            search={search}
+            onChange={change}
+            onOpen={open}
+            preferences={preferences}
+            onPreferences={setPreferences}
+          />
         </TabsContent>
       </Tabs>
       {shown && (

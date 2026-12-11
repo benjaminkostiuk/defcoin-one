@@ -505,6 +505,10 @@ class Totals(BaseModel):
 class CalendarDay(Totals):
     # The ET day the trades closed on.
     date: date
+    # How the day reads in $ and in R. Break-even when the shown total is exactly zero, or when
+    # every trade has R and the day's R is within the break-even band. Blank without a total.
+    net_pnl_outcome: Outcome | None
+    r_outcome: Outcome | None
 
 
 class CalendarMonth(BaseModel):

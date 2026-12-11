@@ -17,7 +17,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AssetIcon } from "@/features/trades/AssetIcon";
-import { hasFilters, NO_FILTERS, type TradesSearch } from "@/features/trades/search";
+import {
+  hasFilters,
+  hasScope,
+  NO_FILTERS,
+  NO_SCOPE,
+  type TradesSearch,
+} from "@/features/trades/search";
 import { MarketTag, OUTCOMES } from "@/features/trades/tags";
 import { type DateStyle, dateToDay, dayToDate, formatDay, todayET } from "@/lib/time";
 
@@ -131,10 +137,13 @@ function DateRange({
 export function Filters({
   search,
   dateStyle,
+  dates = true,
   onChange,
 }: {
   search: TradesSearch;
   dateStyle: DateStyle;
+  /** Whether to offer the date range. Left out where something else chooses the dates. */
+  dates?: boolean;
   onChange: (change: Partial<TradesSearch>) => void;
 }) {
   // If one of these doesn't load, its filter offers nothing; the trades still show.
@@ -144,20 +153,24 @@ export function Filters({
 
   return (
     <fieldset className="flex flex-wrap items-center gap-2">
-      <legend className="sr-only">Filter past trades</legend>
-      <DateRange
-        from={search.from_date}
-        to={search.to_date}
-        style={dateStyle}
-        onChange={onChange}
-      />
-      <FilterSelect
-        label="Which date"
-        any="Close date"
-        value={search.date_field}
-        options={[{ value: "opened", label: "Open date" }]}
-        onChange={(value) => onChange({ date_field: value === "opened" ? value : undefined })}
-      />
+      <legend className="sr-only">{dates ? "Filter past trades" : "Filter trades"}</legend>
+      {dates && (
+        <>
+          <DateRange
+            from={search.from_date}
+            to={search.to_date}
+            style={dateStyle}
+            onChange={onChange}
+          />
+          <FilterSelect
+            label="Which date"
+            any="Close date"
+            value={search.date_field}
+            options={[{ value: "opened", label: "Open date" }]}
+            onChange={(value) => onChange({ date_field: value === "opened" ? value : undefined })}
+          />
+        </>
+      )}
       <FilterSelect
         label="Asset"
         any="All assets"
@@ -208,8 +221,8 @@ export function Filters({
         }))}
         onChange={(value) => onChange({ connection_id: value })}
       />
-      {hasFilters(search) && (
-        <Button variant="ghost" size="sm" onClick={() => onChange(NO_FILTERS)}>
+      {(dates ? hasFilters(search) : hasScope(search)) && (
+        <Button variant="ghost" size="sm" onClick={() => onChange(dates ? NO_FILTERS : NO_SCOPE)}>
           Clear filters
         </Button>
       )}

@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import insert, select
 
+from app.api.calendar import day_outcome
 from app.api.export import COLUMNS, safe_text
 from app.api.trades import SortField
 from app.db.models import Trade
@@ -256,9 +257,12 @@ def test_calendar(database_url: str) -> None:
         "2026-02",
         "2026-03",
     ]
-    assert [(day["date"], day["net_pnl"], day["r"]) for day in january["days"]] == [
-        ("2026-01-05", "20", "1"),
-        ("2026-01-06", "-10", "-1"),
+    assert [
+        (day["date"], day["net_pnl"], day["r"], day["net_pnl_outcome"], day["r_outcome"])
+        for day in january["days"]
+    ] == [
+        ("2026-01-05", "20", "1", "win", "win"),
+        ("2026-01-06", "-10", "-1", "loss", "loss"),
     ]
     summary = get(api, "trades/summary", from_date="2026-01-01", to_date="2026-01-31")
     assert january["totals"] == {
@@ -271,9 +275,61 @@ def test_calendar(database_url: str) -> None:
         "missing_r": 0,
     }
     assert february["days"][0]["missing_r"] == 1
+    assert february["days"][0]["net_pnl_outcome"] == "breakeven"
+    assert february["days"][0]["r_outcome"] is None
     assert february["days"][0]["breakevens"] == 1
     assert march["days"] == [] and march["totals"]["trades"] == 0
     assert march["totals"]["net_pnl"] is None
+
+
+@pytest.mark.parametrize(
+    ("total", "r", "missing_r", "expected"),
+    [
+        (None, None, 0, None),
+        ("0", "5", 0, "breakeven"),
+        ("0", None, 1, "breakeven"),
+        ("12", "0.1", 0, "breakeven"),
+        ("12", "-0.1", 0, "breakeven"),
+        ("12", "0.11", 0, "win"),
+        ("-12", "-0.11", 0, "loss"),
+        ("-12", "0.05", 0, "breakeven"),
+        # Trades without R could hide a real result, so the band doesn't apply.
+        ("12", "0.05", 1, "win"),
+        ("-12", "0.05", 2, "loss"),
+        ("-0.5", None, 1, "loss"),
+    ],
+)
+def test_a_days_color(
+    total: str | None, r: str | None, missing_r: int, expected: str | None
+) -> None:
+    amount = None if total is None else Decimal(total)
+
+    assert day_outcome(amount, None if r is None else Decimal(r), missing_r) == expected
+
+
+def test_a_day_within_the_band_is_break_even_in_dollars_too(database_url: str) -> None:
+    api = client(database_url)
+    # A $1 win against $20 of risk is 0.05R. A second trade with no stop has no R at all.
+    add_trade(database_url, net_pnl="1", gross_pnl="1", journal={"stop_loss": "90"})
+    add_trade(
+        database_url,
+        asset="ETH",
+        opened_at=START + timedelta(minutes=5),
+        net_pnl="1",
+        gross_pnl="1",
+    )
+    add_trade(
+        database_url, opened_at=START + timedelta(days=1), net_pnl="1", journal={"stop_loss": "90"}
+    )
+
+    first, second = get(api, "calendar", months="2026-01")["months"][0]["days"]
+
+    assert (first["r_outcome"], first["net_pnl_outcome"], first["missing_r"]) == ("win", "win", 1)
+    assert (second["r_outcome"], second["net_pnl_outcome"], second["missing_r"]) == (
+        "breakeven",
+        "breakeven",
+        0,
+    )
 
 
 def test_calendar_takes_the_list_filters(database_url: str) -> None:

@@ -20,6 +20,8 @@ const schema = z.object({
   open: columns("open"),
   past: columns("past"),
   dateStyle: z.enum(DATE_STYLES).catch("numeric"),
+  // What the calendar's days show.
+  calendarUnit: z.enum(["usd", "r"]).catch("usd"),
 });
 
 export type Preferences = z.infer<typeof schema>;
