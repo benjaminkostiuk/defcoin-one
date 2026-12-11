@@ -1,15 +1,16 @@
 from collections import defaultdict
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
 from pydantic import StringConstraints
 from sqlalchemy import Date, Row, cast, func, select
 
-from app.api.schemas import CalendarDay, CalendarMonth, CalendarResponse, Totals
+from app.api.schemas import CalendarDay, CalendarMonth, CalendarResponse, Outcome, Totals
 from app.api.trades import EASTERN_ZONE, ScopeFilters, totals
 from app.core.errors import error_responses
 from app.db.session import database_session
-from app.trades.view import TRADE_VIEW
+from app.trades.view import BREAKEVEN_R, TRADE_VIEW
 
 router = APIRouter(tags=["calendar"])
 
@@ -19,6 +20,15 @@ NO_TRADES = Totals(trades=0, net_pnl=None, r=None, wins=0, losses=0, breakevens=
 
 def totals_of(row: Row[Any]) -> dict[str, Any]:
     return {name: row._mapping[name] for name in Totals.model_fields}
+
+
+def day_outcome(total: Decimal | None, r: Decimal | None, missing_r: int) -> Outcome | None:
+    """A day's color, from the total it shows. The break-even band needs R for every trade."""
+    if total is None:
+        return None
+    if total == 0 or (missing_r == 0 and r is not None and abs(r) <= Decimal(BREAKEVEN_R)):
+        return "breakeven"
+    return "win" if total > 0 else "loss"
 
 
 @router.get("/calendar", responses=error_responses(503))
@@ -58,7 +68,17 @@ def read_calendar(
 
     by_month: defaultdict[str, list[CalendarDay]] = defaultdict(list)
     for row in days:
-        by_month[row.month].append(CalendarDay.model_validate({**totals_of(row), "date": row.day}))
+        day = totals_of(row)
+        by_month[row.month].append(
+            CalendarDay.model_validate(
+                {
+                    **day,
+                    "date": row.day,
+                    "net_pnl_outcome": day_outcome(row.net_pnl, row.r, row.missing_r),
+                    "r_outcome": day_outcome(row.r, row.r, row.missing_r),
+                }
+            )
+        )
     return CalendarResponse(
         months=[
             CalendarMonth(month=month, totals=sums.get(month, NO_TRADES), days=by_month[month])

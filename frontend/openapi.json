@@ -3287,6 +3287,38 @@
             "type": "string",
             "format": "date",
             "title": "Date"
+          },
+          "net_pnl_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "win",
+                  "loss",
+                  "breakeven"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Pnl Outcome"
+          },
+          "r_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "win",
+                  "loss",
+                  "breakeven"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Outcome"
           }
         },
         "type": "object",
@@ -3298,7 +3330,9 @@
           "losses",
           "breakevens",
           "missing_r",
-          "date"
+          "date",
+          "net_pnl_outcome",
+          "r_outcome"
         ],
         "title": "CalendarDay"
       },

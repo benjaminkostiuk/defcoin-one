@@ -86,6 +86,24 @@ export function formatDay(day: string, style: DateStyle): string {
   return `${weekday}, ${month} ${date} ${year}`;
 }
 
+const MONTH_YEAR = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "long",
+  year: "numeric",
+});
+
+const SHORT_MONTH = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" });
+
+/** A "YYYY-MM" month as "January 2026". */
+export function formatMonth(month: string): string {
+  return MONTH_YEAR.format(new Date(`${month}-01T12:00:00Z`));
+}
+
+/** "Jan", for month 1 to 12. */
+export function shortMonthName(month: number): string {
+  return SHORT_MONTH.format(new Date(Date.UTC(2000, month - 1, 1, 12)));
+}
+
 /** The two largest units, such as "2d 3h" or "5m 12s". */
 export function formatDuration(seconds: number): string {
   const units = [

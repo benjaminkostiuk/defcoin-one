@@ -190,11 +190,11 @@ Use an open-source chart library and accept fewer drawing tools. [Lightweight Ch
 
 ### Calendar view
 
-- **K-1** Pick one or more months; show a full calendar for each.
-- **K-2** Each day sums trades **closed** that day (ET). Green is profit, red is loss, white is no closed trades. Yellow is a net zero day.
+- **K-1** Pick a run of up to 12 consecutive months; show a full calendar for each, weeks starting on Sunday. All seven days are treated alike.
+- **K-2** Each day sums trades **closed** that day (ET). Green is profit, red is loss, yellow is break-even and a day without closed trades is plain. A day is break-even when its total is exactly zero, or when every trade has R and the day's R is within ±0.1R. The color follows whichever of $ or R is shown.
 - **K-3** Switch day values between $ and R. In R mode, flag days with trades missing R.
-- **K-4** Select several days by click, Shift-click or drag to see their combined value. Include trade count and wins/losses.
-- **K-5** Show each month's total, and list a day's trades on demand.
+- **K-4** Click one day, then another, to see the combined value of that whole period, across months. Include trade count and wins/losses. The period's trades can be listed and opened.
+- **K-5** Show each month's total, and a summary of a day's trades when hovering over it. The calendar takes the list's filters except its dates.
 - **K-6** A partly closed trade counts only once, on its final close date.
 
 ## Security, time and reliability

@@ -132,20 +132,21 @@ The chart and the journal form show the same values and save through the same pa
 
 ## Calendar
 
-shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadcn.com/docs/components/calendar), which accepts a custom `DayButton` and shows several months. No scheduler library (FullCalendar and similar) is needed, since there are no timed events.
+Built in F6 (`features/calendar/`). shadcn/ui is enough: its [Calendar is built on React DayPicker](https://ui.shadcn.com/docs/components/calendar), which accepts a custom `DayButton`. No scheduler library (FullCalendar and similar) is needed, since there are no timed events.
 
 |Requirement|Approach|
 |---|---|
-|K-1 pick months|Our own month toggle grid in a Popover; render one calendar per chosen month|
-|K-2 day colors|Custom `DayButton` showing the value, tinted green, red, yellow or plain, with a sign on the number|
-|K-3 $ or R|Toggle Group; badge on days with trades missing R|
-|K-4 multi-select|Our own selection state: click, Shift-click range and pointer drag, across months. Not built in as a whole|
-|K-4 combined value|Sum in the browser with `decimal.js`: value, trade count, wins, losses, break-evens|
-|K-5 totals and day list|Month total in each header; a Sheet lists the day's trades from `GET /trades`|
+|K-1 pick months|A Popover with a year and 12 month buttons. One click shows that month, a second adds everything between, within 12. They live in the address as `from_month` and `to_month`; none chosen asks for them. One DayPicker per month, oldest first. One month is centered, two share a centered row, and from three there are rows of three. A month is never narrower than 22rem, so rows of three need a window about 1410px wide or more, and fewer fit in a narrower one|
+|K-2 day colors|A custom day button with a circle showing the total to the nearest dollar (the month header and hover card keep cents): green, red or yellow, with a sign (yellow is break-even; screen readers hear the word). The server decides the color (`net_pnl_outcome`, `r_outcome`), so the break-even band uses exact decimals|
+|K-3 $ or R|A `$ / R` toggle group, remembered in `localStorage`. A "!" marks a day where only some trades have R; a day with none shows a dash|
+|K-4 period total|Click one day, then another; a third click starts over. The totals come from `GET /trades/summary` for those days, so the browser adds nothing and `decimal.js` isn't needed. Shift-click and drag were dropped for two clicks|
+|K-5 totals and day list|Each month header has its total and trade count. Hovering a day shows a hover card of its totals and first 8 trades (`GET /trades` for that day). The period bar can list its trades, and a click opens the journal drawer|
 
-- Keep one shared `CalendarView` selection, not one per month.
+- The list's filters apply, shared through the address, except the date range and "which date": the months and days pick those. Days always group by close date in ET.
+- Weeks start on Sunday, and weekends look like any other day.
+- The selected days live in component state and are cleared when the months change or on Escape. Saving a journal edit refreshes the calendar.
 - Treat days as `YYYY-MM-DD` ET strings. `new Date("2026-11-01")` reads as UTC and shows the previous day in Toronto.
-- Support keyboard selection as well as drag.
+- Imported winners have no R until you enter a stop loss, so R mode shows gaps and the "!" mark.
 - DayPicker v10 [renamed the package](https://daypicker.dev/upgrading) to `@daypicker/react` and removed old class names and event props. The shadcn Calendar added in F3 imports `react-day-picker` 10, so that is what is installed.
 - The date range filter in the list view (L-5) uses the same Calendar in range mode.
 
@@ -155,7 +156,7 @@ shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadc
 
 - shadcn now [defaults new projects to Base UI](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default); Radix is still supported. Use Base UI, and watch for older examples written for Radix.
 - Components are copied into `components/ui/`. Keep edits there small so updates can be merged.
-- Components needed: Sidebar, Button, Table, Pagination, Calendar, Popover, Sheet, Dialog, Alert Dialog, Alert, Form fields, Input, Textarea, Combobox, Select, Toggle Group, Tabs, Badge, Tooltip, Skeleton, Toast, Dropdown Menu.
+- Components needed: Sidebar, Button, Table, Pagination, Calendar, Popover, Sheet, Dialog, Alert Dialog, Alert, Form fields, Input, Textarea, Combobox, Select, Toggle Group, Tabs, Badge, Tooltip, Hover Card, Skeleton, Toast, Dropdown Menu.
 - Icons: Lucide.
 
 ### Pages
@@ -164,7 +165,7 @@ shadcn/ui is enough. Its [Calendar is built on React DayPicker](https://ui.shadc
 |---|---|
 |`/login`|Password form; handles the rate-limit error|
 |`/trades`|List view: open and past tables, filters, totals|
-|`/trades?view=calendar`|Month calendars, selection summary (a placeholder until F6)|
+|`/trades?view=calendar`|Month calendars, period totals; `from_month` and `to_month` choose the months|
 |`/trades?trade=<id>`|The list with one trade's drawer over it: fields, chart, fills, journal|
 |`/connections`|List, add, rename, delete|
 |`/connections/$connectionId/import`|Choose CSV files, review rows, import|
@@ -342,12 +343,12 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
 |F4. Details and journal|Drawer, table editing, overrides, autosave, notes, images, export|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
 |F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|
-|F6. Calendar|Months, $ and R, selection, day list|Totals match the list view, including daylight saving days|4|
+|F6. Calendar|Months, $ and R, hover summary, period totals and trades|Totals match the list view, including daylight saving days|4|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
 
-**Bundle size:** `pnpm build` warns that the main JavaScript file is over 500 kB: 707 kB after F1, 929 kB after F3 and 1,029 kB (327 kB gzipped) after F4. This is acceptable for now. The trade drawer and notes editor are a separate 337 kB (110 kB gzipped) file, loaded when a trade is first opened; load the chart the same way in F5. Don't raise Vite's warning limit to hide it.
+**Bundle size:** `pnpm build` warns that the main JavaScript file is over 500 kB: 707 kB after F1, 929 kB after F3, 1,029 kB after F4 and 1,056 kB (335 kB gzipped) after F6. This is acceptable for now. The trade drawer and notes editor are a separate 337 kB (110 kB gzipped) file, loaded when a trade is first opened; load the chart the same way in F5. Don't raise Vite's warning limit to hide it.
 
 ### Tests that matter most
 
@@ -382,6 +383,6 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |7|Which drawing tools must v1 have beyond the three? Do you need a measure tool or indicators such as EMA or VWAP?|Three tools, no indicators|
 |8|Notes: formatted editor, or Markdown with a preview?|**Decided:** Markdown with live preview, like Obsidian|
 |9|Dark mode, light mode or both?|**Decided:** light only for now|
-|10|Calendar: week start, weekends, weekly totals? How many months at once?|Sunday start, show weekends, no weekly totals, up to 12 months|
+|10|Calendar: week start, weekends, weekly totals? How many months at once?|**Decided:** Sunday start, show weekends, no weekly totals, up to 12 consecutive months|
 |11|What screen sizes do you use?|1280px and wider|
 |12|Biome, or ESLint with Prettier?|**Decided:** Biome|

@@ -17,7 +17,7 @@ import { type Entry, type SaveApi, SaveQueue } from "@/features/journal/saveQueu
 const Context = createContext<SaveQueue | null>(null);
 
 // Everything a journal save can change on screen.
-const AFFECTED = ["listTrades", "readTradeSummary", "listStrategies"];
+const AFFECTED = ["listTrades", "readTradeSummary", "listStrategies", "readCalendar"];
 
 function apiFor(queryClient: QueryClient): SaveApi {
   return {

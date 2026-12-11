@@ -2,65 +2,9 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradeRow, TradeSummary } from "@/client/types.gen";
+import { BTC, trade } from "@/test/fixtures";
 import { renderApp } from "@/test/renderApp";
 import { apiError, fakeBackend, server } from "@/test/server";
-
-const BTC = "3f2b8c1e-5a4d-4f6b-9c7e-1d2a3b4c5d6e";
-
-const trade = (id: string, values: Partial<TradeRow> = {}): TradeRow => ({
-  id,
-  connection: { id: "c1", nickname: "Main", deleted: false },
-  instrument: {
-    id: BTC,
-    exchange: "variational",
-    native_key: "perpetual_future:BTC",
-    contract_type: "perpetual_future",
-    base_asset: "BTC",
-    settle_asset: "USDC",
-    price_decimals: null,
-  },
-  direction: "long",
-  status: "closed",
-  close_reason: "trade",
-  opened_at: "2026-05-04T17:00:00Z",
-  closed_at: "2026-05-04T18:30:00Z",
-  duration_seconds: 5400,
-  size: "0.01",
-  open_price: "50100.333333333333333333",
-  close_price: "51340.5",
-  price_decimals: 1,
-  stop_loss: null,
-  take_profit: "51340.5",
-  initial_risk: null,
-  gross_pnl: "12.4",
-  fees: "0",
-  funding: "0",
-  net_pnl: "12.4",
-  pnl_pct: "2.475",
-  return_on_margin_pct: null,
-  return_on_equity_pct: null,
-  r_multiple: "1.2",
-  expected_rr: null,
-  outcome: "win",
-  sources: {
-    stop_loss: null,
-    take_profit: "estimated",
-    net_pnl: "computed",
-    pnl_pct: "computed",
-    return_on_margin_pct: null,
-    return_on_equity_pct: null,
-    r_multiple: "computed",
-    expected_rr: null,
-  },
-  review_flags: [],
-  strategy: null,
-  mistakes: null,
-  went_well: null,
-  notes_preview: null,
-  journal_version: 0,
-  force_breakeven: false,
-  ...values,
-});
 
 const WIN = trade("win");
 const LOSS = trade("loss", {
@@ -560,14 +504,14 @@ describe("states", () => {
     await waitFor(() => expect(screen.getAllByRole("table").length).toBeGreaterThan(0));
   });
 
-  test("the calendar view is a placeholder for now", async () => {
+  test("the calendar view starts by asking for months", async () => {
     fakeTrades();
     const app = renderApp("/trades");
     await table("Past trades");
 
     fireEvent.click(screen.getByRole("tab", { name: "Calendar" }));
 
-    expect(await screen.findByText("The calendar view isn't built yet.")).toBeTruthy();
+    expect(await screen.findByText("Choose the months to show.")).toBeTruthy();
     expect(app.router.state.location.search).toEqual({ view: "calendar" });
   });
 });

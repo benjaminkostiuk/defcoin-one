@@ -429,7 +429,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `GET /trades/{id}`                     | All fields, value sources, fills, cash events, images, journal                         |
 | `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |
 | `GET /strategies`                      | Earlier entries for suggestions; `search` returns up to 10 of the closest, typos allowed |
-| `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters |
+| `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters. Each day also says how it reads in $ and in R: `net_pnl_outcome`, `r_outcome` (win, loss or breakeven) |
 | `GET /trades/{id}/candles?interval=5m` (Phase 5) | Proxied public candles with source name (T-6)                                |
 | `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |
 | `GET /images/{id}`                     | Check login, redirect to a short-lived R2 URL (A-7)                                    |

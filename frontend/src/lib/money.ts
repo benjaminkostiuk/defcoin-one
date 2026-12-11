@@ -18,6 +18,16 @@ export const formatMoney = (value: string, { signed = false } = {}) =>
     signDisplay: signed ? "exceptZero" : "negative",
   });
 
+/** Dollars to the nearest dollar, for where there is little room. Halves round away from zero. */
+export const formatWholeMoney = (value: string, { signed = false } = {}) =>
+  format(value, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+    signDisplay: signed ? "exceptZero" : "negative",
+  });
+
 /** A price at the instrument's precision. */
 export const formatPrice = (value: string, decimals: number) =>
   format(value, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });

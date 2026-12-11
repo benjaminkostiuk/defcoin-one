@@ -1,4 +1,5 @@
 import type { ListTradesData } from "@/client/types.gen";
+import { MONTH_PATTERN } from "@/features/calendar/months";
 import { z } from "@/lib/zod";
 
 // What the trades page keeps in its address, and the API queries that follow from it.
@@ -56,6 +57,9 @@ export const tradesSearch = z.object({
       .max(200)
       .regex(/^\P{Cc}*$/u),
   ),
+  // The calendar's months, as "YYYY-MM", both included.
+  from_month: optional(z.string().regex(MONTH_PATTERN)),
+  to_month: optional(z.string().regex(MONTH_PATTERN)),
   date_field: optional(z.literal("opened")),
   from_date: optional(z.iso.date()),
   to_date: optional(z.iso.date()),
@@ -96,6 +100,23 @@ export function filtersOf(search: TradesSearch) {
     to_date,
   };
 }
+
+/** The filters that don't say when. The calendar's months and days do that. */
+export function scopeOf(search: TradesSearch) {
+  const { instrument_id, connection_id, direction, outcome, strategy } = search;
+  return { instrument_id, connection_id, direction, outcome, strategy };
+}
+
+export const NO_SCOPE = {
+  instrument_id: undefined,
+  connection_id: undefined,
+  direction: undefined,
+  outcome: undefined,
+  strategy: undefined,
+} satisfies TradesSearch;
+
+export const hasScope = (search: TradesSearch) =>
+  Object.values(scopeOf(search)).some((value) => value !== undefined);
 
 export const hasFilters = (search: TradesSearch) =>
   Object.values(filtersOf(search)).some((value) => value !== undefined);
