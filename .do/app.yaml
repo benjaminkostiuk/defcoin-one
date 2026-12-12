@@ -1,5 +1,5 @@
 name: defcoin-one
-region: nyc
+region: tor
 
 # The Vercel rewrite and scripts reach the API here. DNS: CNAME api -> the app's
 # ondigitalocean.app host.

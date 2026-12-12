@@ -20,7 +20,7 @@ Build one FastAPI service that turns exchange records into a common **fill** and
 | Piece            | Choice                                              | Notes                                                                                                                                                           |
 | ---------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Front end        | Vercel Hobby, React, shadcn/ui, $0                  | Hobby is [limited to non-commercial personal use](https://vercel.com/docs/platform/fair-use-policy). Proxied requests time out, so syncs run in the background. |
-| Backend and sync | DigitalOcean App Platform, one instance, NYC region | [512 MiB at $5/month](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md). Disk is not used for storage.                         |
+| Backend and sync | DigitalOcean App Platform, one instance, Toronto region | [512 MiB at $5/month](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md). Disk is not used for storage.                         |
 | Database         | PlanetScale Postgres single node, AWS us-east-1, $5 | Automatic [backups every 12 hours, kept 2 days](https://planetscale.com/docs/postgres/backups.md) by default.                                                   |
 | Images           | Cloudflare R2, $0                                   | [10 GB-month free](https://developers.cloudflare.com/r2/pricing/index.md).                                                                                      |
 
@@ -157,7 +157,7 @@ Fifteen tables cover v1 and API fills. Each phase adds the ones it needs as a sc
 | Connections | `connections`                       | Exchange, nickname, non-secret config, soft delete |
 | Connections | `connection_credentials`            | Encrypted secrets, one row per connection          |
 | Reference   | `instruments`, `instrument_aliases` | Markets and their other names                      |
-| Reference   | `instrument_market_data`            | Which Coinbase product draws each instrument's chart, or why none does (migration 007) |
+| Reference   | `instrument_market_data`            | Which price source product draws each instrument's chart, or why none does (migration 007) |
 | Ingestion   | `sync_runs`                         | Sync and import log (I-6)                          |
 | Ingestion   | `sync_cursors`                      | API resume points                                  |
 | Records     | `fills`, `cash_events`              | Normalized exchange activity                       |
@@ -380,18 +380,25 @@ CREATE TABLE login_attempts (
 CREATE INDEX login_attempts_recent ON login_attempts (attempted_at DESC);
 ```
 
-### Market data (Coinbase)
+### Market data (Binance and Coinbase)
 
-`app/marketdata/` reads Coinbase's public Advanced Trade endpoints, which need no key. They list spot and the US perpetuals (`BIP-20DEC30-CDE` is "BTC Perp"), and offer 1m to 1d candles including 4h, up to 349 per request. Coinbase International perpetuals are not usable: read-only since Oct 2026, with no public candles. Candles and prices are fetched when asked, kept in memory for seconds to an hour, and never stored.
+`app/marketdata/` reads two public sources, neither of which needs a key. Candles and prices are fetched when asked, kept in memory for seconds to an hour, and never stored.
 
-Each instrument is matched once to a product, and the result is stored in `instrument_market_data`, so ingest never touches it:
+- **Binance USDⓈ-M futures** (`fapi.binance.com`), for crypto perpetuals. Only `PERPETUAL` contracts on coins are read, so no stocks, commodities, indexes or dated futures. Candles come up to 1,500 per request. Prices are in USDT and volume is in coins. The limit is 2,400 request weight a minute per IP; a 429 is not retried, since asking again earns a ban.
+- **Coinbase Advanced Trade**, for spot, and for perps Binance does not list. It has spot and the US perpetuals (`BIP-20DEC30-CDE` is "BTC Perp"), up to 349 candles per request, and its perpetual volume is in contracts. Coinbase International perpetuals are not usable: read-only since Oct 2026, with no public candles.
 
-- A perpetual wants Coinbase's perpetual for the same asset, else its USD spot market, labelled spot. A spot market wants spot.
+Binance refuses some regions with HTTP 451, so the backend runs in Toronto. Binance's terms name Ontario as restricted; being able to connect does not make the use permitted.
+
+Each instrument is matched once to a product, and the result is stored with its source in `instrument_market_data`, so ingest never touches it:
+
+- A crypto perpetual wants Binance's perpetual, else Coinbase's perpetual, else Coinbase's USD spot market, labelled spot. A spot market wants Coinbase spot.
+- A source that cannot be asked is an error ("unavailable"), never a reason to use the next one.
 - Only crypto contract types match. `perpetual_rwa_future` and unknown types get no chart, since a real-world asset can share a ticker with an unrelated coin (`ANT`).
-- Matching compares whole fields (`base`, `quote`, live), never product ID text.
-- The match is refused when Coinbase's price is more than 3 times above or below the instrument's last fill price, which catches same-ticker collisions the names miss.
-- Exchange names differ (`XBT` for `BTC`, Hyperliquid `kPEPE` is 1,000 PEPE), so a small alias table gives a ticker and a price multiplier.
-- A match found again when its product goes offline, or a day after finding none. A manual match from `python -m app.cli map-instrument` is never replaced.
+- Matching compares whole fields (`base`, `quote`, live), never product ID text. On Binance, USDT stands in for a dollar settle asset.
+- The match is refused when the source's price is more than 3 times above or below the instrument's last fill price, which catches same-ticker collisions the names miss.
+- Exchange names differ (`XBT` for `BTC`, Hyperliquid `kPEPE` is 1,000 PEPE, Binance `1000PEPE`), so aliases give a ticker and a price multiplier.
+- A match found again when its product goes offline, or a day after finding none. A manual match from `python -m app.cli map-instrument` (`--provider binance|coinbase`) is never replaced.
+- A match stored before Binance was added stays on Coinbase until `python -m app.cli rematch-instruments [--asset BTC]`.
 
 ## API endpoints
 
@@ -444,7 +451,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |
 | `GET /strategies`                      | Earlier entries for suggestions; `search` returns up to 10 of the closest, typos allowed |
 | `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters. Each day also says how it reads in $ and in R: `net_pnl_outcome`, `r_outcome` (win, loss or breakeven) |
-| `GET /trades/{id}/candles?interval=5m` (Phase 5) | Public candles from Coinbase, fetched when asked and never stored. `from` and `to` are optional; the default is the trade with 30 candles either side, at most 1,500 candles. Intervals 1m, 5m, 15m, 1h, 4h, 1d. Says `supported: false` and why when no product matches (T-6) |
+| `GET /trades/{id}/candles?interval=5m` (Phase 5) | Public candles from the matched price source, fetched when asked and never stored. `from` and `to` are optional; the default is the trade with 30 candles either side, at most 1,500 candles. Intervals 1m, 5m, 15m, 1h, 4h, 1d. Says `supported: false` and why when no product matches (T-6) |
 | `GET /trades/unrealized` (Phase 5) | Every open trade priced at the product's last trade: (price − average entry) × quantity still open, sign flipped for shorts. No fees, funding or partial closes. Blank with a `reason` when a trade can't be priced, and one failure never fails the others (L-8) |
 | `GET /instruments/{id}/price` (Phase 5) | Last price, bid and ask from the same product, or blank when none matches |
 | `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |
