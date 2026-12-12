@@ -305,17 +305,17 @@ describe("days", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "R" }));
 
-    expect(await within(january).findByText("+1.20R")).toBeTruthy();
-    expect(within(january).getByText("-0.80R").className).toContain("bg-loss-tint");
+    expect(await within(january).findByText("+1.2R")).toBeTruthy();
+    expect(within(january).getByText("-0.8R").className).toContain("bg-loss-tint");
     // The 11th has no R at all; the 10th has it for only one of two trades.
     expect(within(january).getByText("—").className).toContain("bg-muted");
-    const partial = within(january).getByText(/^\+1\.00R/);
+    const partial = within(january).getByText(/^\+1\.0R/);
     expect(within(partial).getByTitle("1 of 2 trades have no R")).toBeTruthy();
     expect(localStorage.getItem("trades.preferences")).toContain('"calendarUnit":"r"');
     cleanup();
 
     renderApp(JANUARY);
-    expect(await within(await month("January 2026")).findByText("+1.20R")).toBeTruthy();
+    expect(await within(await month("January 2026")).findByText("+1.2R")).toBeTruthy();
   });
 
   test("a month's header carries its total and trade count", async () => {

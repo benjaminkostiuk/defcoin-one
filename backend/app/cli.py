@@ -1,14 +1,20 @@
-"""Commands: `uv run python -m app.cli <command>`. Only rebuild-trades uses the database."""
+"""Commands: `uv run python -m app.cli <command>`. Two of them use the database."""
 
 import argparse
 import getpass
 import json
+from decimal import Decimal
 from pathlib import Path
+from uuid import UUID
 
 from app.core.auth import new_token, password_hasher, token_digest
 from app.core.numbers import plain_decimal
 from app.core.settings import Settings, load_settings
+from app.db.models import Instrument
 from app.db.session import create_db_engine, create_session_factory
+from app.marketdata.base import MarketDataError
+from app.marketdata.coinbase import CoinbaseSource
+from app.marketdata.service import MappingRefused, MarketData
 from app.trades.rebuild import rebuild_all
 
 OPENAPI_PATH = Path(__file__).resolve().parents[2] / "frontend" / "openapi.json"
@@ -69,6 +75,28 @@ def rebuild_trades() -> None:
         engine.dispose()
 
 
+def map_instrument(instrument_id: UUID, product_id: str, multiplier: Decimal, force: bool) -> None:
+    """Choose by hand which Coinbase product draws an instrument's chart."""
+    settings = load_settings()
+    if settings.database_url is None:
+        raise SystemExit("Set DATABASE_URL.")
+    engine = create_db_engine(settings.database_url.get_secret_value(), settings.environment)
+    market_data = MarketData(CoinbaseSource())
+    try:
+        with create_session_factory(engine)() as db:
+            instrument = db.get(Instrument, instrument_id)
+            if instrument is None:
+                raise SystemExit("There is no such instrument. See GET /api/v1/instruments.")
+            try:
+                row = market_data.map_manually(db, instrument, product_id, multiplier, force=force)
+            except (MappingRefused, MarketDataError) as error:
+                raise SystemExit(f"Not mapped: {error}") from None
+            print(f"{instrument.native_key} now uses {row.product_id} ({row.market_type}).")
+    finally:
+        market_data.source.close()
+        engine.dispose()
+
+
 COMMANDS = {
     "export-openapi": export_openapi,
     "hash-password": hash_password,
@@ -79,8 +107,26 @@ COMMANDS = {
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
-    parser.add_argument("command", choices=sorted(COMMANDS))
-    COMMANDS[parser.parse_args(argv).command]()
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in COMMANDS:
+        commands.add_parser(name)
+    mapper = commands.add_parser("map-instrument", help=map_instrument.__doc__)
+    mapper.add_argument("instrument_id", type=UUID)
+    mapper.add_argument("product_id", help="for example BTC-USD or BIP-20DEC30-CDE")
+    mapper.add_argument(
+        "--multiplier",
+        type=Decimal,
+        default=Decimal(1),
+        help="what Coinbase's prices are multiplied by to get the instrument's",
+    )
+    mapper.add_argument("--force", action="store_true", help="skip the price and liveness checks")
+    arguments = parser.parse_args(argv)
+    if arguments.command == "map-instrument":
+        map_instrument(
+            arguments.instrument_id, arguments.product_id, arguments.multiplier, arguments.force
+        )
+    else:
+        COMMANDS[arguments.command]()
 
 
 if __name__ == "__main__":

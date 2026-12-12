@@ -29,7 +29,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 | Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); CodeMirror 6 (notes, with our own Markdown live preview); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
 | Frontend libs (proposed) | `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart (proposed) | KLineChart v10, pending spike (frontend phase F5); fallback Lightweight Charts |
-| Candles | Coinbase Exchange, proxied by the backend (proposed, will try this first) |
+| Candles and prices | Coinbase Advanced Trade public endpoints (no key; spot and US perpetuals), proxied by the backend, never stored |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
 | Tests | pytest; Vitest, Testing Library, MSW, Playwright |
 
@@ -61,6 +61,7 @@ backend/
     ingest/       normalize, upsert, sync runner, scheduler
     trades/       builder, calculations, estimates, matching, rebuild
     storage/      R2 client
+    marketdata/   public price source (Coinbase), product matching, in-memory cache
   migrations/     numbered SQL scripts, run by hand
   tests/fixtures/
   Dockerfile
@@ -95,6 +96,7 @@ uv run mypy
 uv run pytest                                 # set TEST_DATABASE_URL for the Postgres test
 uv run python -m app.cli hash-password        # also: generate-api-key
 uv run python -m app.cli rebuild-trades       # needs DATABASE_URL; after changing trade math
+uv run python -m app.cli map-instrument <instrument-id> <coinbase-product> [--multiplier N] [--force]
 # database scripts: see backend/migrations/README.md
 uv run python -m app.cli export-openapi       # after any API change; commit the file
 

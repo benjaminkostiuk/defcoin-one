@@ -318,3 +318,24 @@ class Image(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (UniqueConstraint("object_key"), Index("images_trade", trade_id))
+
+
+class InstrumentMarketData(Base):
+    """The public price source product that draws an instrument's chart, or why none does."""
+
+    __tablename__ = "instrument_market_data"
+
+    instrument_id: Mapped[UUID] = mapped_column(
+        ForeignKey("instruments.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(Text)
+    product_id: Mapped[str | None] = mapped_column(Text)
+    market_type: Mapped[str | None] = mapped_column(Text)
+    # Multiply the source's prices by this to get the instrument's.
+    price_multiplier: Mapped[Decimal] = mapped_column(AMOUNT, server_default=text("1"))
+    # auto, manual or none. A manual match is never replaced by an automatic one.
+    match_source: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    verified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
