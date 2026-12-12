@@ -2,9 +2,12 @@ import { expect, test } from "vitest";
 import {
   dateToDay,
   dayToDate,
+  formatChartTimeET,
+  formatClockET,
   formatDateTimeET,
   formatDay,
   formatDuration,
+  formatTickET,
   formatTradeTimeET,
   todayET,
 } from "@/lib/time";
@@ -66,4 +69,55 @@ test.each([
   [86_460, "1d"],
 ])("%i seconds lasts %s", (seconds, expected) => {
   expect(formatDuration(seconds)).toBe(expected);
+});
+
+const seconds = (timestamp: string) => Date.parse(timestamp) / 1000;
+
+test.each([
+  ["time", "2026-05-04T18:30:45Z", "time", "14:30"],
+  ["seconds", "2026-05-04T18:30:45Z", "seconds", "14:30:45"],
+  ["day, in ET not UTC", "2026-05-05T03:00:00Z", "day", "May 4"],
+  ["month", "2026-05-04T18:30:45Z", "month", "May"],
+  ["year", "2026-05-04T18:30:45Z", "year", "2026"],
+  ["time just after clocks go back", "2026-11-01T06:00:00Z", "time", "01:00"],
+  [
+    "time an hour earlier is the same label, an hour apart",
+    "2026-11-01T05:00:00Z",
+    "time",
+    "01:00",
+  ],
+] as const)("a chart tick for %s", (_case, timestamp, kind, expected) => {
+  expect(formatTickET(seconds(timestamp), kind)).toBe(expected);
+});
+
+test.each([
+  ["day, daily candles read in UTC", "2026-05-05T00:00:00Z", "day", "May 5"],
+  ["month, daily candles read in UTC", "2026-06-01T00:00:00Z", "month", "Jun"],
+] as const)("a daily chart tick for %s", (_case, timestamp, kind, expected) => {
+  expect(formatTickET(seconds(timestamp), kind, { daily: true })).toBe(expected);
+  // The same moment in ET is the evening before.
+  expect(formatTickET(seconds(timestamp), kind)).not.toBe(expected);
+});
+
+test.each([
+  ["a candle in ET", "2026-05-04T18:30:00Z", false, "2026-05-04 14:30"],
+  // Midnight UTC is the evening before in ET, but the daily candle belongs to its UTC day.
+  ["a daily candle by its UTC day", "2026-05-04T00:00:00Z", true, "Mon, May 4 2026"],
+  [
+    "the same time, not daily, is the evening before",
+    "2026-05-04T00:00:00Z",
+    false,
+    "2026-05-03 20:00",
+  ],
+] as const)("the crosshair time of %s", (_case, timestamp, daily, expected) => {
+  expect(formatChartTimeET(seconds(timestamp), { daily })).toBe(expected);
+});
+
+test.each([
+  ["earlier today", "2026-05-04T18:30:45Z", "14:30"],
+  // Already Tuesday in UTC, but the same ET day as now.
+  ["late in the ET day", "2026-05-05T03:59:00Z", "23:59"],
+  ["yesterday", "2026-05-03T18:30:00Z", "2026-05-03 14:30"],
+])("the clock time of %s", (_case, timestamp, expected) => {
+  expect(formatClockET(timestamp, new Date("2026-05-05T03:59:30Z"))).toBe(expected);
 });

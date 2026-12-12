@@ -120,3 +120,62 @@ export function formatDuration(seconds: number): string {
     .map(([unit, amount]) => `${amount}${unit}`)
     .join(" ");
 }
+
+/** How much of a time an axis tick shows, from the coarsest to the finest. */
+export type TickKind = "year" | "month" | "day" | "time" | "seconds";
+
+const CHART_DAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: ZONE,
+  month: "short",
+  day: "numeric",
+});
+const CHART_MONTH = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, month: "short" });
+const CHART_YEAR = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, year: "numeric" });
+const UTC_DAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  weekday: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+});
+
+const UTC_DAY_SHORT = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+});
+const UTC_MONTH = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" });
+const UTC_YEAR = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric" });
+
+/**
+ * An axis tick for a chart time in Unix seconds, in ET. Daily candles open at midnight UTC,
+ * the evening before in ET, so their dates are read in UTC.
+ */
+export function formatTickET(seconds: number, kind: TickKind, { daily = false } = {}): string {
+  const date = new Date(seconds * 1000);
+  if (kind === "year") return (daily ? UTC_YEAR : CHART_YEAR).format(date);
+  if (kind === "month") return (daily ? UTC_MONTH : CHART_MONTH).format(date);
+  if (kind === "day") return (daily ? UTC_DAY_SHORT : CHART_DAY).format(date);
+  const { hour, minute, second } = partsOf(NUMERIC, date);
+  return kind === "time" ? `${hour}:${minute}` : `${hour}:${minute}:${second}`;
+}
+
+/**
+ * The crosshair time for a chart time in Unix seconds, in ET. A daily candle opens at midnight
+ * UTC, which is the evening before in ET, so it is named by its UTC day.
+ */
+export function formatChartTimeET(seconds: number, { daily = false } = {}): string {
+  const date = new Date(seconds * 1000);
+  if (daily) {
+    const { weekday, month, day, year } = partsOf(UTC_DAY, date);
+    return `${weekday}, ${month} ${day} ${year}`;
+  }
+  return formatDateTimeET(date.toISOString()).slice(0, 16);
+}
+
+/** "14:30" for a time today in ET, and "2026-05-04 14:30" for an earlier day. */
+export function formatClockET(timestamp: string, now = new Date()): string {
+  const [day = "", time = ""] = formatDateTimeET(timestamp).split(" ");
+  const clock = time.slice(0, 5);
+  return day === todayET(now) ? clock : `${day} ${clock}`;
+}

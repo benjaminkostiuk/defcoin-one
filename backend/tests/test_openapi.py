@@ -26,6 +26,7 @@ def test_operation_ids_are_short_and_unique() -> None:
         "list_strategies",
         "list_sync_runs",
         "list_trades",
+        "list_unrealized_pnl",
         "login",
         "logout",
         "parse_csv",

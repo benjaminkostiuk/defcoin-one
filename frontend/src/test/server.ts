@@ -41,6 +41,10 @@ export function fakeBackend(
       signedIn(() => HttpResponse.json({ items: [], total: 0, page: 1, page_size: 50 })),
     ),
     http.get(
+      "*/api/v1/trades/unrealized",
+      signedIn(() => HttpResponse.json({ items: [] })),
+    ),
+    http.get(
       "*/api/v1/trades/summary",
       signedIn(() =>
         HttpResponse.json({

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { TradeRow, TradeSummary } from "@/client/types.gen";
+import type { TradeRow, TradeSummary, UnrealizedPnl } from "@/client/types.gen";
 import { BTC, trade } from "@/test/fixtures";
 import { renderApp } from "@/test/renderApp";
 import { apiError, fakeBackend, server } from "@/test/server";
@@ -74,6 +74,21 @@ function fakeTrades({
 
 const table = (name: "Open trades" | "Past trades") => screen.findByRole("table", { name });
 
+const priced = (values: Partial<UnrealizedPnl> = {}): UnrealizedPnl => ({
+  trade_id: OPEN.id,
+  quantity: "0.5",
+  price: "50500",
+  price_time: "2026-05-04T18:30:00Z",
+  unrealized_pnl: "12.4",
+  supported: true,
+  reason: null,
+  source: "Coinbase",
+  product_id: "BIP-20DEC30-CDE",
+  market_type: "perp",
+  match_source: "auto",
+  ...values,
+});
+
 const rows = async (name: "Open trades" | "Past trades") =>
   within(await table(name))
     .getAllByRole("row")
@@ -122,7 +137,8 @@ describe("tables", () => {
     const unrealized = within(open as HTMLElement).getAllByRole("cell")[
       columns.indexOf("Unrealized PnL")
     ];
-    expect(unrealized?.textContent).toBe("—");
+    // Nothing has priced it: a dash, never zero.
+    await waitFor(() => expect(unrealized?.textContent).toBe("—"));
     expect(columns).not.toContain("Net PnL");
   });
 
@@ -618,5 +634,54 @@ describe("export", () => {
     await screen.findByText("No trades match these filters.");
 
     expect(await button()).toHaveProperty("disabled", true);
+  });
+});
+
+describe("unrealized PnL on open trades (L-8)", () => {
+  const cell = async () => {
+    const [open] = await rows("Open trades");
+    const columns = await headers("Open trades");
+    return within(open as HTMLElement).getAllByRole("cell")[
+      columns.indexOf("Unrealized PnL")
+    ] as HTMLElement;
+  };
+
+  test.each([
+    ["a gain", {}, "+$12.40", "2026-05-04 14:30 ET"],
+    ["a loss", { unrealized_pnl: "-8.1" }, "-$8.10", "2026-05-04 14:30 ET"],
+    ["a price from the spot market", { market_type: "spot" }, "+$12.40", "ET · spot"],
+  ] as const)("shows %s with the time of the price", async (_case, values, amount, note) => {
+    fakeTrades();
+    server.use(
+      http.get("*/api/v1/trades/unrealized", () =>
+        HttpResponse.json({ items: [priced(values)] }),
+      ),
+    );
+
+    renderApp("/trades");
+    const unrealized = await cell();
+
+    await waitFor(() => expect(unrealized.textContent).toContain(amount));
+    expect(unrealized.textContent).toContain(note);
+  });
+
+  test.each([
+    [
+      "a market with no price",
+      () =>
+        HttpResponse.json({
+          items: [priced({ unrealized_pnl: null, price: null, reason: "No live product" })],
+        }),
+      "No live product",
+    ],
+    ["a failed request", () => apiError(503, "database_unavailable"), "Couldn't load the price"],
+  ])("is a dash that says why for %s", async (_case, response, reason) => {
+    fakeTrades();
+    server.use(http.get("*/api/v1/trades/unrealized", response));
+
+    renderApp("/trades");
+    const unrealized = await cell();
+
+    await waitFor(() => expect(within(unrealized).getByTitle(reason).textContent).toBe("—"));
   });
 });

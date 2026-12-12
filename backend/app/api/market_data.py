@@ -4,16 +4,24 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 
 from app.api.records import FromTime, ToTime
-from app.api.schemas import CandleResponse, CandleSeries, PriceResponse
+from app.api.schemas import (
+    CandleResponse,
+    CandleSeries,
+    PriceResponse,
+    UnrealizedPnl,
+    UnrealizedPnlList,
+)
 from app.api.trades import trade_not_found
 from app.core.errors import ApiError, error_responses
-from app.db.models import Instrument, Trade
+from app.db.models import Instrument, Trade, TradeFill
 from app.db.session import database_session
-from app.marketdata.base import INTERVAL_SECONDS, INTERVALS, Interval, MarketDataError
+from app.marketdata.base import INTERVAL_SECONDS, INTERVALS, Interval, MarketDataError, Ticker
 from app.marketdata.service import MarketData, Resolved
+from app.trades.calculations import unrealized_pnl
+from app.trades.view import TRADE_VIEW
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +31,7 @@ router = APIRouter(tags=["market data"])
 PADDING_CANDLES = 30
 # Five requests to the source at most, so one chart cannot use up its rate limit.
 MAX_CANDLES = 1500
+UNAVAILABLE = "The price source is unavailable"
 
 
 def match_fields(resolved: Resolved, source: str) -> dict[str, Any]:
@@ -40,7 +49,7 @@ def match_fields(resolved: Resolved, source: str) -> dict[str, Any]:
 
 def unavailable(error: MarketDataError) -> ApiError:
     logger.warning("Price source request failed: %s", error)
-    return ApiError(502, "market_data_unavailable", "The price source is unavailable")
+    return ApiError(502, "market_data_unavailable", UNAVAILABLE)
 
 
 def resolve_instrument(request: Request, instrument: Instrument) -> Resolved:
@@ -125,6 +134,77 @@ def read_trade_candles(
             ],
         }
     )
+
+
+def quote_for(request: Request, instrument: Instrument) -> tuple[dict[str, Any], Ticker | None]:
+    """An instrument's match and last price. A failing source is a reason here, not an error."""
+    market_data: MarketData = request.app.state.market_data
+    try:
+        with database_session(request.app.state.session_factory) as db:
+            resolved = market_data.resolve(db, instrument)
+    except MarketDataError as error:
+        logger.warning("Price source request failed: %s", error)
+        unknown = {"source": None, "product_id": None, "market_type": None, "match_source": "none"}
+        return {"supported": False, "reason": UNAVAILABLE, **unknown}, None
+    fields = match_fields(resolved, market_data.source.name)
+    if resolved.mapping.product_id is None:
+        return fields, None
+    try:
+        return fields, market_data.ticker(resolved)
+    except MarketDataError as error:
+        logger.warning("Price source request failed: %s", error)
+        return {**fields, "reason": UNAVAILABLE}, None
+
+
+@router.get("/trades/unrealized", responses=error_responses(503))
+def list_unrealized_pnl(request: Request) -> UnrealizedPnlList:
+    """What each open trade has gained or lost at the current price, on what is still open.
+
+    An estimate from the public price source, without fees or funding. A trade that can't be
+    priced says why and doesn't stop the others.
+    """
+    still_open = (
+        select(
+            func.sum(
+                case((TradeFill.role == "open", TradeFill.quantity), else_=-TradeFill.quantity)
+            )
+        )
+        .where(TradeFill.trade_id == TRADE_VIEW.c.id)
+        .scalar_subquery()
+    )
+    with database_session(request.app.state.session_factory) as db:
+        rows = db.execute(
+            select(
+                TRADE_VIEW.c.id,
+                TRADE_VIEW.c.direction,
+                TRADE_VIEW.c.open_price,
+                still_open.label("quantity"),
+                Instrument,
+            )
+            .join(Instrument, Instrument.id == TRADE_VIEW.c.instrument_id)
+            .where(TRADE_VIEW.c.status == "open")
+            .order_by(TRADE_VIEW.c.opened_at.desc(), TRADE_VIEW.c.id)
+        ).all()
+
+    items = []
+    for trade_id, direction, open_price, quantity, instrument in rows:
+        fields, ticker = quote_for(request, instrument)
+        pnl = None
+        if ticker is not None and quantity is not None:
+            pnl = unrealized_pnl(direction, open_price, quantity, ticker.price)
+        items.append(
+            UnrealizedPnl.model_validate(
+                {
+                    **fields,
+                    "trade_id": trade_id,
+                    "quantity": quantity,
+                    "price": ticker.price if ticker else None,
+                    "price_time": ticker.time if ticker else None,
+                    "unrealized_pnl": pnl,
+                }
+            )
+        )
+    return UnrealizedPnlList(items=items)
 
 
 @router.get("/instruments/{instrument_id}/price", responses=error_responses(404, 502, 503))

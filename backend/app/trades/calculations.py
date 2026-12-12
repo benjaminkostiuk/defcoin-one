@@ -26,6 +26,14 @@ def total(values: Sequence[Decimal]) -> Decimal:
     return sum(values, ZERO)
 
 
+def unrealized_pnl(
+    direction: str, open_price: Decimal, quantity: Decimal, price: Decimal
+) -> Decimal:
+    """What the quantity still open has gained or lost at `price`, before fees and funding."""
+    difference = (price - open_price) * quantity
+    return rounded(difference if direction == "long" else -difference)
+
+
 def assign_events(
     cycles: Sequence[Cycle], events: Sequence[BuildEvent], settle_asset: str
 ) -> dict[UUID, int]:

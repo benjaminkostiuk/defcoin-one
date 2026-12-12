@@ -120,10 +120,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(imports.router)
     protected.include_router(sync.router)
     protected.include_router(records.router)
+    # Before the trades, whose `/{trade_id}` would otherwise take "unrealized" for an ID.
+    protected.include_router(market_data.router)
     protected.include_router(trades.router)
     protected.include_router(journal.router)
     protected.include_router(calendar.router)
-    protected.include_router(market_data.router)
     protected.include_router(images.router)
     protected.include_router(export.router)
     app.include_router(public)

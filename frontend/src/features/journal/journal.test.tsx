@@ -1,10 +1,13 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradeDetail } from "@/client/types.gen";
 import { DRAFTS_KEY } from "@/features/journal/saveQueue";
 import { renderApp } from "@/test/renderApp";
 import { apiError, fakeBackend, server } from "@/test/server";
+
+// jsdom has no canvas to draw a chart on; the chart has its own tests.
+vi.mock("@/features/chart/ChartPanel", () => ({ default: () => <p>Chart placeholder</p> }));
 
 const ID = "3f2b8c1e-5a4d-4f6b-9c7e-1d2a3b4c5d6e";
 const IMAGE = "/api/v1/images/9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
@@ -134,9 +137,28 @@ function fakeJournal(initial: Partial<TradeDetail> = {}) {
   return state;
 }
 
-// The summary address looks like a trade's, so it has to be answered first.
+// The summary and unrealized addresses look like a trade's, so they have to be answered first.
 const summary = () =>
   server.use(
+    http.get("*/api/v1/trades/unrealized", () =>
+      HttpResponse.json({
+        items: [
+          {
+            trade_id: ID,
+            quantity: "0.01",
+            price: "50500",
+            price_time: "2026-05-04T18:30:00Z",
+            unrealized_pnl: "5",
+            supported: true,
+            reason: null,
+            source: "Coinbase",
+            product_id: "BIP-20DEC30-CDE",
+            market_type: "perp",
+            match_source: "auto",
+          },
+        ],
+      }),
+    ),
     http.get("*/api/v1/trades/summary", () =>
       HttpResponse.json({
         count: 1,
@@ -185,13 +207,23 @@ describe("the drawer", () => {
 
     const dialog = within(await drawer());
     expect(router.state.location.search).toMatchObject({ trade: ID });
-    expect(await dialog.findByText("Chart (coming in F5)")).toBeTruthy();
+    expect(await dialog.findByText("Chart placeholder")).toBeTruthy();
     expect(dialog.getByRole("table", { name: "Fills" }).textContent).toContain("0.01 of 0.03");
 
     fireEvent.click(dialog.getByRole("button", { name: "Close" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(router.state.location.search).not.toHaveProperty("trade");
+  });
+
+  test("shows what an open trade has gained at the current price", async () => {
+    setup({ status: "open", closed_at: null, close_price: null, net_pnl: null, outcome: null });
+
+    const dialog = await openDrawer();
+
+    expect(dialog.getByText("Unrealized PnL")).toBeTruthy();
+    expect(await dialog.findByText("+$5.00")).toBeTruthy();
+    expect(dialog.getByText("2026-05-04 14:30 ET")).toBeTruthy();
   });
 
   test.each([
