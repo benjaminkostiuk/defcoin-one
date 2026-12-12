@@ -34,13 +34,13 @@ MAX_CANDLES = 1500
 UNAVAILABLE = "The price source is unavailable"
 
 
-def match_fields(resolved: Resolved, source: str) -> dict[str, Any]:
+def match_fields(resolved: Resolved) -> dict[str, Any]:
     mapping = resolved.mapping
     found = mapping.product_id is not None
     return {
         "supported": found,
         "reason": mapping.reason,
-        "source": source if found else None,
+        "source": resolved.source if found else None,
         "product_id": mapping.product_id,
         "market_type": mapping.market_type,
         "match_source": mapping.match_source,
@@ -115,7 +115,7 @@ def read_trade_candles(
             raise unavailable(error) from None
     return CandleSeries.model_validate(
         {
-            **match_fields(resolved, market_data.source.name),
+            **match_fields(resolved),
             "interval": interval,
             "available_intervals": INTERVALS,
             "price_decimals": places(resolved.product.price_increment)
@@ -146,7 +146,7 @@ def quote_for(request: Request, instrument: Instrument) -> tuple[dict[str, Any],
         logger.warning("Price source request failed: %s", error)
         unknown = {"source": None, "product_id": None, "market_type": None, "match_source": "none"}
         return {"supported": False, "reason": UNAVAILABLE, **unknown}, None
-    fields = match_fields(resolved, market_data.source.name)
+    fields = match_fields(resolved)
     if resolved.mapping.product_id is None:
         return fields, None
     try:
@@ -224,6 +224,4 @@ def read_instrument_price(instrument_id: UUID, request: Request) -> PriceRespons
         except MarketDataError as error:
             raise unavailable(error) from None
         quote = {"price": ticker.price, "bid": ticker.bid, "ask": ticker.ask, "time": ticker.time}
-    return PriceResponse.model_validate(
-        {**match_fields(resolved, market_data.source.name), **quote}
-    )
+    return PriceResponse.model_validate({**match_fields(resolved), **quote})

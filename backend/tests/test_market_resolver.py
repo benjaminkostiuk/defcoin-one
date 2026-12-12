@@ -5,8 +5,8 @@ from decimal import Decimal
 import pytest
 
 from app.marketdata.cache import TtlCache
-from app.marketdata.resolver import find_product, price_agrees
-from tests.market_helpers import CATALOG, product
+from app.marketdata.resolver import find_product, price_agrees, providers_for
+from tests.market_helpers import BINANCE_CATALOG, CATALOG, product
 
 
 @pytest.mark.parametrize(
@@ -43,6 +43,7 @@ def test_find_product(
 ) -> None:
     match = find_product(
         CATALOG,
+        provider="coinbase",
         exchange=exchange,
         contract_type=contract_type,
         base_asset=base_asset,
@@ -60,6 +61,7 @@ def test_a_spot_market_wants_a_product_with_its_own_settle_asset() -> None:
 
     match = find_product(
         catalog,
+        provider="coinbase",
         exchange="kraken_spot",
         contract_type="spot",
         base_asset="BTC",
@@ -67,6 +69,56 @@ def test_a_spot_market_wants_a_product_with_its_own_settle_asset() -> None:
     )
 
     assert match.product is not None and match.product.product_id == "BTC-EUR"
+
+
+@pytest.mark.parametrize(
+    ("contract_type", "providers"),
+    [
+        ("perpetual_future", ("binance", "coinbase")),
+        ("spot", ("coinbase",)),
+        ("perpetual_rwa_future", ()),
+    ],
+)
+def test_providers_for(contract_type: str, providers: tuple[str, ...]) -> None:
+    assert providers_for(contract_type) == providers
+
+
+@pytest.mark.parametrize(
+    ("exchange", "contract_type", "base_asset", "settle_asset", "expected", "multiplier"),
+    [
+        # USDT stands in for the dollar, however the instrument names it.
+        ("variational", "perpetual_future", "BTC", "USD", "BTCUSDT", "1"),
+        ("hyperliquid", "perpetual_future", "BTC", "USDC", "BTCUSDT", "1"),
+        ("variational", "perpetual_future", "BTC", "EUR", None, "1"),
+        # Listed per 1,000: a single coin is a thousandth of that price.
+        ("variational", "perpetual_future", "PEPE", "USD", "1000PEPEUSDT", "0.001"),
+        # Both sides quote per 1,000.
+        ("hyperliquid", "perpetual_future", "kPEPE", "USDC", "1000PEPEUSDT", "1"),
+        ("variational", "perpetual_future", "ETH", "USD", None, "1"),
+        # A perpetual is no chart for a spot market.
+        ("kraken_spot", "spot", "BTC", "USD", None, "1"),
+    ],
+)
+def test_find_a_binance_product(
+    exchange: str,
+    contract_type: str,
+    base_asset: str,
+    settle_asset: str,
+    expected: str | None,
+    multiplier: str,
+) -> None:
+    match = find_product(
+        BINANCE_CATALOG,
+        provider="binance",
+        exchange=exchange,
+        contract_type=contract_type,
+        base_asset=base_asset,
+        settle_asset=settle_asset,
+    )
+
+    assert (match.product.product_id if match.product else None) == expected
+    if expected is not None:
+        assert match.multiplier == Decimal(multiplier)
 
 
 @pytest.mark.parametrize(

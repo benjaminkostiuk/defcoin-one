@@ -1,4 +1,4 @@
-"""Charts and prices for a trade's market. The price source is faked."""
+"""Charts and prices for a trade's market. The price sources are faked."""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -23,16 +23,45 @@ from app.db.models import (
 )
 from app.marketdata.service import MarketData
 from tests.helpers import BEARER, client
-from tests.market_helpers import NOW, FakeSource, product
+from tests.market_helpers import BINANCE_CATALOG, NOW, FakeSource, product
 from tests.test_imports import database
 from tests.trade_helpers import START, add_trade
 
 
-def ready(database_url: str, source: FakeSource | None = None) -> tuple[TestClient, FakeSource]:
+def market_data(
+    coinbase: FakeSource, binance: FakeSource | None = None, now: datetime = NOW
+) -> MarketData:
+    """Binance lists nothing unless given, so Coinbase answers."""
+    binance = binance or FakeSource([], name="Binance")
+    return MarketData({"coinbase": coinbase, "binance": binance}, clock=lambda: now)
+
+
+def ready(
+    database_url: str, source: FakeSource | None = None, binance: FakeSource | None = None
+) -> tuple[TestClient, FakeSource]:
     api = client(database_url)
     source = source or FakeSource()
-    cast(FastAPI, api.app).state.market_data = MarketData(source, clock=lambda: NOW)
+    cast(FastAPI, api.app).state.market_data = market_data(source, binance)
     return api, source
+
+
+def binance_source() -> FakeSource:
+    return FakeSource(BINANCE_CATALOG, name="Binance")
+
+
+def fake_command_line(
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    coinbase: FakeSource | None = None,
+    binance: FakeSource | None = None,
+) -> None:
+    sources = {
+        "coinbase": coinbase or FakeSource(),
+        "binance": binance or binance_source(),
+    }
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setattr("app.cli.default_sources", lambda: sources)
 
 
 def candles(api: TestClient, trade_id: UUID, **params: Any) -> Any:
@@ -124,7 +153,7 @@ def test_the_match_is_stored_and_reused(database_url: str) -> None:
     # Another backend process, with nothing cached, uses the stored match.
     later = datetime(2026, 1, 6, tzinfo=UTC)
     api = client(database_url)
-    cast(FastAPI, api.app).state.market_data = MarketData(FakeSource(), clock=lambda: later)
+    cast(FastAPI, api.app).state.market_data = market_data(FakeSource(), now=later)
     body = candles(api, trade_id).json()
 
     assert body["product_id"] == "BIP-20DEC30-CDE"
@@ -410,13 +439,11 @@ def test_map_by_hand_from_the_command_line(
 ) -> None:
     add_trade(database_url, asset="DOGE")
     target = instrument_id(database_url, "DOGE")
-    monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setattr("app.cli.CoinbaseSource", FakeSource)
+    fake_command_line(monkeypatch, database_url)
 
     main(["map-instrument", str(target), "PEPE-USD", "--multiplier", "1000"])
 
-    assert "now uses PEPE-USD (spot)" in capsys.readouterr().out
+    assert "now uses Coinbase PEPE-USD (spot)" in capsys.readouterr().out
     with database(database_url) as db:
         row = db.scalars(select(InstrumentMarketData)).one()
         assert (row.product_id, row.match_source, row.price_multiplier) == (
@@ -443,9 +470,7 @@ def test_map_by_hand_refuses_what_cannot_be_used(
 ) -> None:
     add_trade(database_url, asset="DOGE")
     target = instrument_id(database_url, "DOGE")
-    monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setattr("app.cli.CoinbaseSource", FakeSource)
+    fake_command_line(monkeypatch, database_url)
 
     with pytest.raises(SystemExit, match=message):
         main(["map-instrument", str(target), *arguments])
@@ -457,9 +482,7 @@ def test_map_by_hand_refuses_what_cannot_be_used(
 def test_force_skips_the_liveness_check(database_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     add_trade(database_url, asset="DOGE")
     target = instrument_id(database_url, "DOGE")
-    monkeypatch.setenv("ENVIRONMENT", "development")
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setattr("app.cli.CoinbaseSource", FakeSource)
+    fake_command_line(monkeypatch, database_url)
 
     main(["map-instrument", str(target), "ANT-USD", "--force"])
 
@@ -570,3 +593,142 @@ def test_unrealized_pnl_needs_a_login(database_url: str) -> None:
     api, _ = ready(database_url)
 
     assert api.get("/api/v1/trades/unrealized").status_code == 401
+
+
+def stored_match(database_url: str) -> tuple[str, str | None, str]:
+    with database(database_url) as db:
+        row = db.scalars(select(InstrumentMarketData)).one()
+        return row.provider, row.product_id, row.match_source
+
+
+def test_a_perpetual_gets_binance_first(database_url: str) -> None:
+    binance = binance_source()
+    api, coinbase = ready(database_url, binance=binance)
+    trade_id = add_trade(database_url, asset="BTC")
+
+    body = candles(api, trade_id).json()
+
+    assert (body["source"], body["product_id"], body["market_type"]) == (
+        "Binance",
+        "BTCUSDT",
+        "perp",
+    )
+    assert body["price_decimals"] == 1
+    assert [call[0] for call in binance.candle_calls] == ["BTCUSDT"]
+    assert (coinbase.catalog_calls, coinbase.candle_calls) == (0, [])
+    assert stored_match(database_url) == ("binance", "BTCUSDT", "auto")
+
+
+def test_a_spot_market_never_asks_binance(database_url: str) -> None:
+    binance = binance_source()
+    api, _ = ready(database_url, binance=binance)
+    trade_id = add_trade(database_url, asset="BTC")
+    with database(database_url) as db, db.begin():
+        found = db.scalars(select(Instrument)).one()
+        found.native_key = "spot:BTC"
+        found.contract_type = "spot"
+
+    body = candles(api, trade_id).json()
+
+    assert (body["source"], body["product_id"]) == ("Coinbase", "BTC-USD")
+    assert binance.catalog_calls == 0
+
+
+def test_a_binance_price_that_disagrees_leaves_it_to_coinbase(database_url: str) -> None:
+    binance = FakeSource(
+        [product("ANTUSDT", "ANT", "perp", price="121", quote="USDT")], name="Binance"
+    )
+    api, _ = ready(database_url, FakeSource([product("ANT-USD", "ANT", price="1.2")]), binance)
+    trade_id = add_trade(database_url, asset="ANT")
+    add_fill(database_url, "ANT", "1.3")
+
+    assert candles(api, trade_id).json()["product_id"] == "ANT-USD"
+
+
+def test_an_unreachable_binance_is_not_replaced_by_coinbase(database_url: str) -> None:
+    binance = binance_source()
+    binance.fails = True
+    api, coinbase = ready(database_url, binance=binance)
+    trade_id = add_trade(database_url, asset="BTC")
+
+    response = candles(api, trade_id)
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "market_data_unavailable"
+    assert coinbase.catalog_calls == 0
+    with database(database_url) as db:
+        assert db.scalars(select(InstrumentMarketData)).all() == []
+
+
+def test_an_earlier_coinbase_match_stays_until_rematched(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    api, _ = ready(database_url)
+    trade_id = add_trade(database_url, asset="BTC")
+    candles(api, trade_id)
+    api, _ = ready(database_url, binance=binance_source())
+    assert candles(api, trade_id).json()["source"] == "Coinbase"
+
+    fake_command_line(monkeypatch, database_url)
+    main(["rematch-instruments", "--asset", "BTC"])
+
+    assert "perpetual_future:BTC now uses Binance BTCUSDT (perp)" in capsys.readouterr().out
+    assert stored_match(database_url) == ("binance", "BTCUSDT", "auto")
+    assert candles(api, trade_id).json()["source"] == "Binance"
+
+
+def test_a_rematch_that_cannot_reach_binance_changes_nothing(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api, _ = ready(database_url)
+    candles(api, add_trade(database_url, asset="BTC"))
+    binance = binance_source()
+    binance.fails = True
+    fake_command_line(monkeypatch, database_url, binance=binance)
+
+    with pytest.raises(SystemExit, match="perpetual_future:BTC, which is unchanged"):
+        main(["rematch-instruments"])
+
+    assert stored_match(database_url) == ("coinbase", "BIP-20DEC30-CDE", "auto")
+
+
+def test_a_rematch_leaves_a_manual_match_and_needs_no_source_for_it(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_trade(database_url, asset="BTC")
+    target = instrument_id(database_url, "BTC")
+    binance = binance_source()
+    binance.fails = True
+    fake_command_line(monkeypatch, database_url, binance=binance)
+    main(["map-instrument", str(target), "BTC-USD"])
+
+    main(["rematch-instruments"])
+
+    assert "is mapped by hand to BTC-USD" in capsys.readouterr().out
+    assert stored_match(database_url) == ("coinbase", "BTC-USD", "manual")
+
+
+def test_map_by_hand_to_binance(
+    database_url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    add_trade(database_url, asset="DOGE")
+    target = instrument_id(database_url, "DOGE")
+    fake_command_line(monkeypatch, database_url)
+
+    main(
+        ["map-instrument", str(target), "1000PEPEUSDT", "--provider", "binance"]
+        + ["--multiplier", "0.001"]
+    )
+
+    assert "now uses Binance 1000PEPEUSDT (perp)" in capsys.readouterr().out
+    assert stored_match(database_url) == ("binance", "1000PEPEUSDT", "manual")
+
+
+def test_rematch_an_asset_with_no_instrument(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    add_trade(database_url, asset="BTC")
+    fake_command_line(monkeypatch, database_url)
+
+    with pytest.raises(SystemExit, match="no such instrument"):
+        main(["rematch-instruments", "--asset", "ZZZ"])
