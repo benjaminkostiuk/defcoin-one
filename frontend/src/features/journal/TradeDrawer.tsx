@@ -20,6 +20,7 @@ import type { Entry, Field } from "@/features/journal/saveQueue";
 import { AssetIcon } from "@/features/trades/AssetIcon";
 import { CLOSE_REASONS, REVIEW_FLAGS } from "@/features/trades/columns";
 import { DirectionTag, MarketTag, OUTCOMES, OutcomeTag } from "@/features/trades/tags";
+import { UnrealizedPnl } from "@/features/trades/UnrealizedPnl";
 import { ApiError } from "@/lib/api";
 import { formatDecimal, formatMoney, formatPercent, formatPrice, formatR } from "@/lib/money";
 import { type DateStyle, formatDuration, formatTradeTimeET } from "@/lib/time";
@@ -93,7 +94,16 @@ function Summary({ trade, dateStyle }: { trade: TradeDetail; dateStyle: DateStyl
 }
 
 function Results({ trade }: { trade: TradeDetail }) {
-  if (trade.status !== "closed") return null;
+  if (trade.status !== "closed") {
+    return (
+      <p className="flex items-baseline gap-2 text-sm">
+        <span className="text-muted-foreground">Unrealized PnL</span>
+        <span className="font-semibold text-lg">
+          <UnrealizedPnl trade={trade} />
+        </span>
+      </p>
+    );
+  }
   const color = trade.outcome ? OUTCOMES[trade.outcome].text : undefined;
   return (
     <p className={`flex gap-4 font-semibold text-lg tabular-nums ${color}`}>

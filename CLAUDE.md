@@ -18,7 +18,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 **Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
 
-**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. No raw exchange records or uploaded files are kept (the raw record part of I-7).
+**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. Unrealized PnL is our own estimate from the Coinbase price (price move on the quantity still open, no fees or funding), not a figure the exchange supplies (L-8). No raw exchange records or uploaded files are kept (the raw record part of I-7).
 
 ## Stack
 

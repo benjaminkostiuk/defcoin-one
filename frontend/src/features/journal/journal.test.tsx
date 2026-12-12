@@ -137,9 +137,28 @@ function fakeJournal(initial: Partial<TradeDetail> = {}) {
   return state;
 }
 
-// The summary address looks like a trade's, so it has to be answered first.
+// The summary and unrealized addresses look like a trade's, so they have to be answered first.
 const summary = () =>
   server.use(
+    http.get("*/api/v1/trades/unrealized", () =>
+      HttpResponse.json({
+        items: [
+          {
+            trade_id: ID,
+            quantity: "0.01",
+            price: "50500",
+            price_time: "2026-05-04T18:30:00Z",
+            unrealized_pnl: "5",
+            supported: true,
+            reason: null,
+            source: "Coinbase",
+            product_id: "BIP-20DEC30-CDE",
+            market_type: "perp",
+            match_source: "auto",
+          },
+        ],
+      }),
+    ),
     http.get("*/api/v1/trades/summary", () =>
       HttpResponse.json({
         count: 1,
@@ -195,6 +214,16 @@ describe("the drawer", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(router.state.location.search).not.toHaveProperty("trade");
+  });
+
+  test("shows what an open trade has gained at the current price", async () => {
+    setup({ status: "open", closed_at: null, close_price: null, net_pnl: null, outcome: null });
+
+    const dialog = await openDrawer();
+
+    expect(dialog.getByText("Unrealized PnL")).toBeTruthy();
+    expect(await dialog.findByText("+$5.00")).toBeTruthy();
+    expect(dialog.getByText("2026-05-04 14:30 ET")).toBeTruthy();
   });
 
   test.each([

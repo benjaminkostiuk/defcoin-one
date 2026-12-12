@@ -185,7 +185,7 @@ Built in F3. A large List / Calendar switch sits centered at the top; open and p
 - **Columns:** every trade field. Asset is pinned and the header is sticky (L-2). Each table has its own Columns popup to show, hide and reorder the rest, by dragging a row (dnd-kit, so the others slide aside) or from its handle with space and the arrow keys; the table takes the new order on drop; all are on by default except return on margin and equity, which CSV data can't fill. Stop loss and take profit show their source (S-6).
 - **Asset icons:** coin logos from `@web3icons/core`, copied to `public/icons/` by `pnpm generate` (not committed), so the browser loads only those on screen, from this site. Real-world assets and coins without a logo show a letter, since a ticker alone can name an unrelated coin.
 - **Tags and color:** each asset carries a Perpetual (blue) or Spot (orange) tag, also in the asset filter. Direction is an outlined tag with an arrow (Long green, Short red); Outcome is a filled tag (Win green, Loss red, Break-even yellow); both columns are centered. Net PnL, %, returns and R take the outcome's color and keep their sign (O-2).
-- **Numbers:** money to 2 places, prices at the row's `price_decimals`, quantities in full. Blanks show a dash. Unrealized PnL on open rows is always blank until there is a price source (L-8).
+- **Numbers:** money to 2 places, prices at the row's `price_decimals`, quantities in full. Blanks show a dash. Unrealized PnL (L-8, built) shows on open rows and in the drawer header with the time of its price, from `GET /trades/unrealized`, asked again every 30 seconds. The server calculates it; the browser only formats it. A trade that can't be priced shows a dash whose tooltip says why, and a perpetual priced from spot says "spot".
 - **Dates:** a Date Format dropdown offers `2026-05-04 14:30`, `Mon, May 4 2026, 14:30` or `Mon, May 4 2026, 2:30 PM`, always ET.
 - **Filters** (past trades and their totals only): date range by close or open date (a Calendar in range mode), asset, direction, outcome, strategy and connection. The connection list holds current connections; trades from deleted ones show under "All".
 - **State:** view, filters, sort, page and page size live in the URL, so Back and reload restore them. Each table's columns and order, and the date format, are kept in `localStorage`.
@@ -329,7 +329,7 @@ frontend/
 |Endpoint|Change|
 |---|---|
 |`GET /trades/{id}/candles`|**Built.** Uses Coinbase; accepts `from` and `to`; returns source, product, market type and available intervals, or `supported: false` with a reason|
-|Instruments|**Built.** Explicit Coinbase product mapping (`instrument_market_data`); `GET /instruments/{id}/price` gives the current price|
+|Instruments|**Built.** Explicit Coinbase product mapping (`instrument_market_data`); `GET /instruments/{id}/price` gives the current price, and `GET /trades/unrealized` prices the open trades|
 |`PATCH /trades/{id}/journal`|Return the full recalculated trade and new `version`|
 |`GET /trades/{id}`|Include price precision (with a fallback when unknown), value sources, review flags, close reason, and the TP derived from Expected RR|
 |`GET /calendar`|Per day: net PnL, R, trade count, wins, losses, break-evens, count missing R|

@@ -172,3 +172,10 @@ export function formatChartTimeET(seconds: number, { daily = false } = {}): stri
   }
   return formatDateTimeET(date.toISOString()).slice(0, 16);
 }
+
+/** "14:30" for a time today in ET, and "2026-05-04 14:30" for an earlier day. */
+export function formatClockET(timestamp: string, now = new Date()): string {
+  const [day = "", time = ""] = formatDateTimeET(timestamp).split(" ");
+  const clock = time.slice(0, 5);
+  return day === todayET(now) ? clock : `${day} ${clock}`;
+}

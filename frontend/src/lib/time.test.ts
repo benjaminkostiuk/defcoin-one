@@ -3,6 +3,7 @@ import {
   dateToDay,
   dayToDate,
   formatChartTimeET,
+  formatClockET,
   formatDateTimeET,
   formatDay,
   formatDuration,
@@ -110,4 +111,13 @@ test.each([
   ],
 ] as const)("the crosshair time of %s", (_case, timestamp, daily, expected) => {
   expect(formatChartTimeET(seconds(timestamp), { daily })).toBe(expected);
+});
+
+test.each([
+  ["earlier today", "2026-05-04T18:30:45Z", "14:30"],
+  // Already Tuesday in UTC, but the same ET day as now.
+  ["late in the ET day", "2026-05-05T03:59:00Z", "23:59"],
+  ["yesterday", "2026-05-03T18:30:00Z", "2026-05-03 14:30"],
+])("the clock time of %s", (_case, timestamp, expected) => {
+  expect(formatClockET(timestamp, new Date("2026-05-05T03:59:30Z"))).toBe(expected);
 });
