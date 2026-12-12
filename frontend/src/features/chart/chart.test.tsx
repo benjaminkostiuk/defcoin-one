@@ -57,7 +57,7 @@ const trade = (values: Partial<TradeDetail> = {}) =>
 const series = (values: Partial<CandleSeries> = {}): CandleSeries => ({
   supported: true,
   reason: null,
-  source: "coinbase",
+  source: "Coinbase",
   product_id: "BIP-20DEC30-CDE",
   market_type: "perp",
   match_source: "auto",
@@ -263,6 +263,12 @@ test("panning to either end asks for the next set of candles there", async () =>
   await waitFor(() => expect(asked).toHaveLength(2));
   expect(asked[1]?.get("from")).toBe("2026-05-04T17:01:00.000Z");
   expect(asked[1]?.get("to")).toBe("2026-05-04T22:01:00.000Z");
+});
+
+test("the chart says which source and market it draws", async () => {
+  show(series({ source: "Binance", product_id: "BTCUSDT" }));
+
+  expect(await screen.findByText("Binance BTCUSDT (perp)")).toBeTruthy();
 });
 
 test("a perp trade drawn on a spot product says so", async () => {

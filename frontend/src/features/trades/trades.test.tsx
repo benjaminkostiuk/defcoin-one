@@ -653,9 +653,7 @@ describe("unrealized PnL on open trades (L-8)", () => {
   ] as const)("shows %s with the time of the price", async (_case, values, amount, note) => {
     fakeTrades();
     server.use(
-      http.get("*/api/v1/trades/unrealized", () =>
-        HttpResponse.json({ items: [priced(values)] }),
-      ),
+      http.get("*/api/v1/trades/unrealized", () => HttpResponse.json({ items: [priced(values)] })),
     );
 
     renderApp("/trades");

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -14,12 +14,19 @@ from app.marketdata.base import (
     INTERVAL_SECONDS,
     Candle,
     Interval,
+    MarketDataError,
     MarketDataSource,
     Product,
     Ticker,
 )
 from app.marketdata.cache import TtlCache
-from app.marketdata.resolver import PROVIDER, find_product, price_agrees
+from app.marketdata.resolver import (
+    find_product,
+    price_agrees,
+    providers_for,
+    quotes_in,
+    unchartable,
+)
 
 CATALOG_SECONDS = 3600
 TICKER_SECONDS = 2
@@ -40,6 +47,8 @@ class Resolved:
 
     mapping: InstrumentMarketData
     product: Product | None
+    # The price source's name, as shown to the user.
+    source: str
 
 
 def last_fill_price(db: Session, instrument: Instrument) -> Decimal | None:
@@ -74,62 +83,99 @@ def store_match(
 
 
 class MarketData:
-    """Finds the source's product for an instrument and reads prices from it.
+    """Finds a price source's product for an instrument and reads prices from it.
 
-    Nothing from the source is stored, apart from which product each instrument maps to.
+    Nothing from a source is stored, apart from which product each instrument maps to.
     """
 
     def __init__(
         self,
-        source: MarketDataSource,
+        sources: Mapping[str, MarketDataSource],
         cache: TtlCache | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
-        self.source = source
+        self.sources = sources
         self.cache = cache or TtlCache()
         self.clock = clock
 
-    def catalog(self) -> list[Product]:
-        return self.cache.get_or_load("catalog", CATALOG_SECONDS, self.source.catalog)
+    def close(self) -> None:
+        for source in self.sources.values():
+            source.close()
 
-    def resolve(self, db: Session, instrument: Instrument) -> Resolved:
-        """The stored match, or a new one worked out and stored. Raises MarketDataError."""
-        by_id = {product.product_id: product for product in self.catalog()}
-        stored = db.get(InstrumentMarketData, instrument.id)
-        if stored is not None:
-            product = by_id.get(stored.product_id) if stored.product_id else None
-            if stored.match_source == "manual":
-                return Resolved(stored, product)
-            if stored.match_source == "auto" and product is not None and product.online:
-                return Resolved(stored, product)
-            if stored.match_source == "none" and self.clock() - stored.verified_at < RETRY_NO_MATCH:
-                return Resolved(stored, None)
+    def source(self, provider: str) -> MarketDataSource:
+        found = self.sources.get(provider)
+        if found is None:
+            raise MarketDataError(f"No price source is called {provider}")
+        return found
 
-        match = find_product(
-            by_id.values(),
-            exchange=instrument.exchange,
-            contract_type=instrument.contract_type,
-            base_asset=instrument.base_asset,
-            settle_asset=instrument.settle_asset,
+    def catalog(self, provider: str) -> list[Product]:
+        return self.cache.get_or_load(
+            ("catalog", provider), CATALOG_SECONDS, self.source(provider).catalog
         )
-        product, reason = match.product, match.reason
-        if product is not None:
-            if not price_agrees(product.price, last_fill_price(db, instrument), match.multiplier):
+
+    def product(self, provider: str, product_id: str | None) -> Product | None:
+        return next((p for p in self.catalog(provider) if p.product_id == product_id), None)
+
+    def resolved(self, mapping: InstrumentMarketData, product: Product | None) -> Resolved:
+        return Resolved(mapping, product, self.source(mapping.provider).name)
+
+    def resolve(self, db: Session, instrument: Instrument, *, rematch: bool = False) -> Resolved:
+        """The stored match, or a new one worked out and stored. Raises MarketDataError.
+
+        `rematch` works it out again unless it was set by hand. A source that fails leaves
+        the stored match as it was.
+        """
+        stored = db.get(InstrumentMarketData, instrument.id)
+        if stored is not None and (stored.match_source == "manual" or not rematch):
+            if stored.match_source == "none":
+                if self.clock() - stored.verified_at < RETRY_NO_MATCH:
+                    return self.resolved(stored, None)
+            else:
+                product = self.product(stored.provider, stored.product_id)
+                if stored.match_source == "manual" or (product is not None and product.online):
+                    return self.resolved(stored, product)
+        return self.match(db, instrument)
+
+    def match(self, db: Session, instrument: Instrument) -> Resolved:
+        """Take the first source, best first, that lists the instrument's market.
+
+        A source that cannot be asked is an error, not a reason to try the next one.
+        """
+        providers = providers_for(instrument.contract_type)
+        reference = last_fill_price(db, instrument) if providers else None
+        provider, product, multiplier = "coinbase", None, Decimal(1)
+        reason: str | None = unchartable(instrument.contract_type)
+        for provider in providers:
+            match = find_product(
+                self.catalog(provider),
+                provider=provider,
+                exchange=instrument.exchange,
+                contract_type=instrument.contract_type,
+                base_asset=instrument.base_asset,
+                settle_asset=instrument.settle_asset,
+            )
+            product, multiplier, reason = match.product, match.multiplier, match.reason
+            if product is not None and not price_agrees(product.price, reference, multiplier):
                 reason = (
                     f"{product.product_id} trades at a very different price: not the same asset"
                 )
                 product = None
+            if product is not None:
+                break
         values = {
-            "provider": PROVIDER,
+            "provider": provider,
             "product_id": product.product_id if product else None,
             "market_type": product.market_type if product else None,
-            "price_multiplier": match.multiplier,
+            "price_multiplier": multiplier,
             "match_source": "auto" if product else "none",
             "reason": None if product else reason,
             "verified_at": self.clock(),
         }
         row = store_match(db, instrument.id, values, replace_manual=False)
-        return Resolved(row, by_id.get(row.product_id) if row.product_id else None)
+        # A match set by hand meanwhile wins, and may be another source's.
+        return self.resolved(
+            row, self.product(row.provider, row.product_id) if row.product_id else None
+        )
 
     def map_manually(
         self,
@@ -138,18 +184,22 @@ class MarketData:
         product_id: str,
         multiplier: Decimal = Decimal(1),
         *,
+        provider: str = "coinbase",
         force: bool = False,
     ) -> InstrumentMarketData:
         """Choose the product by hand. The resolver never replaces it. Raises MappingRefused."""
-        product = next((p for p in self.catalog() if p.product_id == product_id), None)
+        source = self.source(provider)
+        product = self.product(provider, product_id)
         if product is None:
-            raise MappingRefused(f"{product_id} is not a spot or perpetual product listed")
+            raise MappingRefused(
+                f"{product_id} is not a spot or perpetual product listed on {source.name}"
+            )
         if multiplier <= 0:
             raise MappingRefused("The multiplier must be above zero")
         if not force:
             if not product.online:
                 raise MappingRefused(f"{product_id} is not open for trading")
-            if product.quote != instrument.settle_asset:
+            if not quotes_in(provider, product.quote, instrument.settle_asset):
                 raise MappingRefused(f"{product_id} is priced in {product.quote}")
             if not price_agrees(product.price, last_fill_price(db, instrument), multiplier):
                 raise MappingRefused(f"{product_id} trades at a very different price")
@@ -157,7 +207,7 @@ class MarketData:
             db,
             instrument.id,
             {
-                "provider": PROVIDER,
+                "provider": provider,
                 "product_id": product.product_id,
                 "market_type": product.market_type,
                 "price_multiplier": multiplier,
@@ -172,13 +222,13 @@ class MarketData:
         self, resolved: Resolved, interval: Interval, start: datetime, end: datetime
     ) -> list[Candle]:
         """Oldest first, with prices in the instrument's terms."""
-        product_id = resolved.mapping.product_id
+        provider, product_id = resolved.mapping.provider, resolved.mapping.product_id
         assert product_id is not None  # noqa: S101 (callers check for a match first)
         settled = end + timedelta(seconds=INTERVAL_SECONDS[interval]) <= self.clock()
         candles = self.cache.get_or_load(
-            ("candles", product_id, interval, start, end),
+            ("candles", provider, product_id, interval, start, end),
             CLOSED_CANDLE_SECONDS if settled else LIVE_CANDLE_SECONDS,
-            lambda: self.source.candles(product_id, interval, start, end),
+            lambda: self.source(provider).candles(product_id, interval, start, end),
         )
         multiplier = resolved.mapping.price_multiplier
         if multiplier == 1:
@@ -195,10 +245,12 @@ class MarketData:
         ]
 
     def ticker(self, resolved: Resolved) -> Ticker:
-        product_id = resolved.mapping.product_id
+        provider, product_id = resolved.mapping.provider, resolved.mapping.product_id
         assert product_id is not None  # noqa: S101 (callers check for a match first)
         ticker = self.cache.get_or_load(
-            ("ticker", product_id), TICKER_SECONDS, lambda: self.source.ticker(product_id)
+            ("ticker", provider, product_id),
+            TICKER_SECONDS,
+            lambda: self.source(provider).ticker(product_id),
         )
         multiplier: Decimal = resolved.mapping.price_multiplier
         return replace(
