@@ -8,7 +8,7 @@ Build a client-only React app that reads and edits data through the FastAPI back
 | --------------- | ---------------------------------------------------------------------------------------- |
 | App type        | Single-page app built with Vite, deployed as static files on Vercel                      |
 | Components      | shadcn/ui on Tailwind CSS v4                                                             |
-| Chart           | KLineChart v10, confirmed by a short spike in F5; Lightweight Charts as fallback               |
+| Chart           | Lightweight Charts v5.4 (decided in F5); KLineChart v10 as fallback                      |
 | Candle data     | Coinbase Advanced Trade public endpoints (perps and spot), fetched through the backend   |
 | Calendar        | No new library: React DayPicker (already under shadcn's Calendar) with a custom day cell |
 | Server data     | TanStack Query over the generated Hey API client                                         |
@@ -35,16 +35,16 @@ Neither candidate ships a risk-reward tool, so we build that either way. The dif
 |Size, minified and gzipped|About 61 KB|About 61 KB|
 |Main risk|Smaller community (4.3k GitHub stars); v10 is a major upgrade from July 2026|More code to write and maintain|
 
-**Why KLineChart is proposed:** drawings, drag events and time zones are the hard parts of T-2 to T-4, and it covers more of them. The backend plan named Lightweight Charts as a candidate and asked for this check.
+**Decided in F5: Lightweight Charts.** Arrow markers placed by candle time are built in (`createSeriesMarkers`, no price needed), and the RR tool fits its documented series-primitive and hit-test path. KLineChart has no arrow overlay among its built-ins, and its docs don't say that an overlay point can be given by time alone. What we write ourselves: the RR primitive (`features/chart/rrTool.ts`) and the ET axis formatters. The library has no time zone support, so times stay UTC and `localization.timeFormatter` and `timeScale.tickMarkFormatter` format them in ET (shifting timestamps would repeat an hour at the fall DST change). Its TradingView attribution logo stays on. KLineChart remains the fallback if the browser checks below fail.
 
 **Other options**
 
 - [`lightweight-charts-drawing`](https://github.com/deepentropy/lightweight-charts-drawing) (MIT) adds 86 tools to Lightweight Charts, including long and short position. It was first published in Feb 2026, is still 0.x with breaking changes, and the npm package lists one maintainer. Its position tool stores entry as a draggable point, while our entry must stay fixed to the open price. If the fallback is used, pin the version and review it, since it runs inside your logged-in session.
 - TradingView Advanced Charts is ruled out: TradingView [does not provide it for personal use](https://in.tradingview.com/free-charting-libraries/).
 
-### Spike (2 to 3 days, at the start of F5)
+### Browser checks (F5)
 
-Use the sample BTC trades and a saved file of Coinbase BTC-USD candles. KLineChart passes if all of these work; otherwise repeat with Lightweight Charts.
+The code and its unit tests are written, but canvas drawing and dragging can't run in the test environment. Check these by hand against real candles, and fall back to KLineChart if the library can't do them. **Not yet checked in a browser.**
 
 1. Markers sit at the exact fill price on the right candle on every timeframe, including several fills in one candle.
 2. Hover shows quantity, price and ET time.
@@ -52,7 +52,7 @@ Use the sample BTC trades and a saved file of Coinbase BTC-USD candles. KLineCha
 4. Trend line, horizontal line and rectangle can be drawn, moved and deleted.
 5. The ET axis is correct across a daylight saving change, and 4h and 1D candles show the right dates.
 6. The view opens framed around the trade, and the price axis includes SL, TP and all fills.
-7. Panning left loads older candles.
+7. Panning toward either end loads the next set of candles there, older or newer.
 8. Switching timeframe keeps drawings and overlays in place.
 9. Light and dark themes can be applied.
 
@@ -65,15 +65,16 @@ All chart code lives in `features/chart/` behind our own interface, so a library
   candles={candles}            // numbers, for drawing only
   interval={interval}
   fills={trade.fills}
-  levels={{ entry, stopLoss, takeProfit, sources }}
-  direction={trade.direction}
-  onLevelsCommit={(changed) => save(changed)}  // decimal strings
+  levels={levels}              // resolved RR tool, or null (see below)
+  ratioIsManual={...}          // your own Expected RR, which a drag may contradict
+  onCommit={(changes) => queue.edit(target, changes)}  // decimal strings
+  canLoadOlder={...}
   onNeedOlder={loadOlder}
 />
 ```
 
 - Create the chart once in a ref and update it through effects. Dispose it on unmount; test under React Strict Mode.
-- Dragging stays inside the chart. React state and the API are updated only on release.
+- Dragging stays inside the chart (the mouse press is taken before the chart sees it, so it doesn't pan). React state and the API are updated only on release; Escape cancels.
 - Load the chart code only with the trade drawer or later.
 
 ### Fills on the chart (T-3)
@@ -97,6 +98,7 @@ Candles come from Coinbase's public [Advanced Trade market endpoints](https://do
 |Perpetual volume is in contracts, not coins|Volume comes with the market type; label it before showing it|
 |A perp trade may only have a spot product|The response says `market_type`: "perp" or "spot". Label the chart, for example "Coinbase BTC Perp" or "Coinbase BTC-USD spot". Fills may sit slightly outside a candle; PnL is unaffected|
 
+- **Even context.** The chart asks for 150 candles before the open and 150 after the close (fewer when the trade is recent, since nothing exists after now; an open trade follows the present). A very long trade gets less so one request fits 1,400 candles. Panning to within 50 candles of either end loads the next 300 there, older or newer (never past now; each direction stops after 10 requests). The chart first opens zoomed out to twice the width of the trade with its padding, centred on the trade (`ZOOM_OUT` in `features/chart/interval.ts`).
 - **Match instruments explicitly.** The backend maps each instrument to a product (see the backend plan, Market data). Never match on ticker alone, since the same letters can mean a different asset. Real-world-asset contracts, such as `ANT` in your sample, get no Coinbase chart.
 - **No match (agreed for v1, no second source):** the response has `supported: false` and a `reason`; show "No chart data for this instrument". SL and TP stay editable in the form (T-6).
 - **Day boundaries:** 4h and 1D candles start on UTC boundaries, so a daily candle begins the previous evening in ET and must still be labelled with the right day.
@@ -115,17 +117,20 @@ The chart and the journal form show the same values and save through the same pa
 
 |Situation|Behavior|
 |---|---|
-|Entry, SL and TP known|Risk and reward zones with RR, price and $ distance labels|
-|Only SL or only TP|Show that side, plus an "Add TP" or "Add SL" handle|
-|Neither|"Set SL / TP" button places default levels to drag; nothing saves until you drop one|
+|Entry, SL and TP known|Risk and reward zones. The SL and TP prices sit on the price axis in the stop's and target's colors while the tool is on. The SL, TP and RR labels (percent and $ distance) show only on hover or while dragging, to the right of the zone|
+|Three of entry, SL, TP, Expected RR (**decided**)|Any three give the fourth: SL and RR give TP (the server's `take_profit_from_rr`); TP and RR give SL, worked out in the browser and drawn dashed. Entry plus one other value draws nothing|
+|Only SL or only TP|**Built:** no tool until a third value is known (the above row). The "Add TP" and "Add SL" handles are not built|
+|Neither|**Built:** no tool, with a hint. A "Set SL / TP" button is not built|
 |Dragging|Live preview of RR, computed in the browser|
-|Release|Save only the changed field; its source becomes Manual; offer Undo|
-|Estimated value|Dashed line and "Estimated" label; dragging converts it to Manual|
+|Release|Save only the changed field; its source becomes Manual. **Undo is not built**|
+|Estimated value|Dashed line and "est." label; dragging converts it to Manual|
 |Typed in the form|Chart updates after the save returns|
 |Reset to automatic|Send `null` (S-6)|
 |Stop dragged past entry|**Proposed:** block it on the chart; typing it is still allowed and R follows the requirements|
-|Expected RR or R overridden|The override would hide the effect of a drag. **Proposed:** clear the Expected RR override on drag; keep an R override and mark it|
+|Expected RR or R overridden|**Decided in F5:** when a drag leaves both levels real, your own Expected RR is cleared in the same edit (`expected_rr: null`). A level that was worked out from your ratio follows the drag instead, so the ratio holds. An R override is kept and not marked yet|
 
+- **Colors (decided in F5).** Candles have black outlines: up candles are white, down candles `#2962ff`. The stop loss is `#2962ff` and the take profit `#b2b5be`, on the zones, lines, grips and price-axis tags. Fill arrows stay green (buy) and red (sell), from the theme. Candle and RR colors are fixed, not theme tokens (`features/chart/colors.ts`), so the other cues are the SL and TP words and the arrow shapes.
+- **Off by default.** An "RR tool" toggle above the chart draws it; it is off again each time a trade opens, and not remembered. While off, nothing is drawn or draggable and the price axis ignores SL and TP.
 - Round dragged prices to the instrument's precision and send them as strings.
 - Horizontally, the zones span from the open time to the close time (or the latest candle).
 - Drawings are not saved in v1, so label the drawing toolbar "not saved".
@@ -194,7 +199,7 @@ Built in F3. A large List / Calendar switch sits centered at the top; open and p
 
 Built in F4, as a wide drawer over the list (`features/journal/`). Back, Escape, × or a click outside closes it, and the address (`?trade=`) reopens it after a reload.
 
-- Layout: a header with the result, outcome and save state; the trade's facts; then your fields on the left and the chart (a placeholder until F5) above the fills on the right.
+- Layout: a header with the result, outcome and save state; the trade's facts; then your fields on the left and the chart (`features/chart/`, loaded as its own chunk) above the fills on the right.
 - Each overridable field shows its source (Manual, Exchange, Est., Auto) and a reset button. Leaving a value as it was saves nothing, so a calculated value never becomes an override by accident; emptying your own value resets it.
 - Open price, close price and size are read-only. Net PnL, %, returns, R and Outcome can be overridden only on closed trades.
 - A trade flagged `merged_journals` has a "Mark reviewed" button, which sends `merged_journals_reviewed: true`.
@@ -288,7 +293,7 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, wh
 |Server data|`@tanstack/react-query`|5.108.4|
 |Tables|`@tanstack/react-table`|9.3.1|
 |Calendar|`@daypicker/react` or `react-day-picker`|10.x|
-|Chart|`klinecharts`|10.1.1|
+|Chart|`lightweight-charts`|5.4.0|
 |Notes editor|`@codemirror/state`, `view`, `commands`, `language`, `lang-markdown`|6.7.6, 6.44.3, 6.11.2, 6.13.1, 6.5.3|
 |Forms|`react-hook-form`, `zod`|7.92.0, 4.6.7|
 |Numbers and dates|`decimal.js`, `date-fns`, `@date-fns/tz`|10.6.0, 4.4.0, 1.5.0|
@@ -348,7 +353,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
 
-**Bundle size:** `pnpm build` warns that the main JavaScript file is over 500 kB: 707 kB after F1, 929 kB after F3, 1,029 kB after F4 and 1,056 kB (335 kB gzipped) after F6. This is acceptable for now. The trade drawer and notes editor are a separate 337 kB (110 kB gzipped) file, loaded when a trade is first opened; load the chart the same way in F5. Don't raise Vite's warning limit to hide it.
+**Bundle size:** `pnpm build` warns that the main JavaScript file is over 500 kB: 707 kB after F1, 929 kB after F3, 1,029 kB after F4 and 1,056 kB (335 kB gzipped) after F6. This is acceptable for now. The trade drawer and notes editor are a separate 337 kB (110 kB gzipped) file, loaded when a trade is first opened; the chart is a third file, 187 kB (62 kB gzipped), loaded with the first chart (F5); the main file is 1,059 kB (336 kB gzipped). Don't raise Vite's warning limit to hide it.
 
 ### Tests that matter most
 
@@ -374,7 +379,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 |#|Question|Proposed answer|
 |---|---|---|
-|1|Which chart library?|Spike KLineChart first, in F5. Prefer Lightweight Charts if brand maturity matters more than extra code|
+|1|Which chart library?|**Decided:** Lightweight Charts 5.4. KLineChart is the fallback if the browser checks fail|
 |2|Candle source|**Decided:** Coinbase Advanced Trade public endpoints, perps for perp trades and spot for spot. No second source in v1; TradFi and other unsupported instruments show no chart|
 |3|Which timeframes do you use? How far back must 1m work?|1m, 5m, 15m, 1h, 4h, 1D|
 |4|Should an RR drag save at once, or wait for a Save button?|Save on release, with Undo|

@@ -1,10 +1,13 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradeDetail } from "@/client/types.gen";
 import { DRAFTS_KEY } from "@/features/journal/saveQueue";
 import { renderApp } from "@/test/renderApp";
 import { apiError, fakeBackend, server } from "@/test/server";
+
+// jsdom has no canvas to draw a chart on; the chart has its own tests.
+vi.mock("@/features/chart/ChartPanel", () => ({ default: () => <p>Chart placeholder</p> }));
 
 const ID = "3f2b8c1e-5a4d-4f6b-9c7e-1d2a3b4c5d6e";
 const IMAGE = "/api/v1/images/9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d";
@@ -185,7 +188,7 @@ describe("the drawer", () => {
 
     const dialog = within(await drawer());
     expect(router.state.location.search).toMatchObject({ trade: ID });
-    expect(await dialog.findByText("Chart (coming in F5)")).toBeTruthy();
+    expect(await dialog.findByText("Chart placeholder")).toBeTruthy();
     expect(dialog.getByRole("table", { name: "Fills" }).textContent).toContain("0.01 of 0.03");
 
     fireEvent.click(dialog.getByRole("button", { name: "Close" }));

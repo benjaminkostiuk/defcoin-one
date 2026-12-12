@@ -28,7 +28,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
 | Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); CodeMirror 6 (notes, with our own Markdown live preview); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
 | Frontend libs (proposed) | `decimal.js`; `date-fns` + `@date-fns/tz` |
-| Chart (proposed) | KLineChart v10, pending spike (frontend phase F5); fallback Lightweight Charts |
+| Chart | Lightweight Charts v5.4 (arrow markers by time, our own RR primitive); fallback KLineChart v10 |
 | Candles and prices | Coinbase Advanced Trade public endpoints (no key; spot and US perpetuals), proxied by the backend, never stored |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
 | Tests | pytest; Vitest, Testing Library, MSW, Playwright |
