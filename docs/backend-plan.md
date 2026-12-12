@@ -150,13 +150,14 @@ CSV parse, an all-duplicate import, connection edits and journal edits rebuild n
 
 ## Database schema
 
-Fourteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 18 fills.
+Fifteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 18 fills.
 
 | Group       | Table                               | Purpose                                            |
 | ----------- | ----------------------------------- | -------------------------------------------------- |
 | Connections | `connections`                       | Exchange, nickname, non-secret config, soft delete |
 | Connections | `connection_credentials`            | Encrypted secrets, one row per connection          |
 | Reference   | `instruments`, `instrument_aliases` | Markets and their other names                      |
+| Reference   | `instrument_market_data`            | Which Coinbase product draws each instrument's chart, or why none does (migration 007) |
 | Ingestion   | `sync_runs`                         | Sync and import log (I-6)                          |
 | Ingestion   | `sync_cursors`                      | API resume points                                  |
 | Records     | `fills`, `cash_events`              | Normalized exchange activity                       |
@@ -379,6 +380,19 @@ CREATE TABLE login_attempts (
 CREATE INDEX login_attempts_recent ON login_attempts (attempted_at DESC);
 ```
 
+### Market data (Coinbase)
+
+`app/marketdata/` reads Coinbase's public Advanced Trade endpoints, which need no key. They list spot and the US perpetuals (`BIP-20DEC30-CDE` is "BTC Perp"), and offer 1m to 1d candles including 4h, up to 349 per request. Coinbase International perpetuals are not usable: read-only since Oct 2026, with no public candles. Candles and prices are fetched when asked, kept in memory for seconds to an hour, and never stored.
+
+Each instrument is matched once to a product, and the result is stored in `instrument_market_data`, so ingest never touches it:
+
+- A perpetual wants Coinbase's perpetual for the same asset, else its USD spot market, labelled spot. A spot market wants spot.
+- Only crypto contract types match. `perpetual_rwa_future` and unknown types get no chart, since a real-world asset can share a ticker with an unrelated coin (`ANT`).
+- Matching compares whole fields (`base`, `quote`, live), never product ID text.
+- The match is refused when Coinbase's price is more than 3 times above or below the instrument's last fill price, which catches same-ticker collisions the names miss.
+- Exchange names differ (`XBT` for `BTC`, Hyperliquid `kPEPE` is 1,000 PEPE), so a small alias table gives a ticker and a price multiplier.
+- A match found again when its product goes offline, or a day after finding none. A manual match from `python -m app.cli map-instrument` is never replaced.
+
 ## API endpoints
 
 All routes sit under `/api/v1` and require a session cookie or script API key, except login and the health check. Decimals travel as strings, times as UTC ISO 8601, and calendar dates as ET days.
@@ -430,7 +444,8 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `PATCH /trades/{id}/journal`           | Autosave text and overrides; `null` resets to automatic (S-6)                          |
 | `GET /strategies`                      | Earlier entries for suggestions; `search` returns up to 10 of the closest, typos allowed |
 | `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters. Each day also says how it reads in $ and in R: `net_pnl_outcome`, `r_outcome` (win, loss or breakeven) |
-| `GET /trades/{id}/candles?interval=5m` (Phase 5) | Proxied public candles with source name (T-6)                                |
+| `GET /trades/{id}/candles?interval=5m` (Phase 5) | Public candles from Coinbase, fetched when asked and never stored. `from` and `to` are optional; the default is the trade with 30 candles either side, at most 1,500 candles. Intervals 1m, 5m, 15m, 1h, 4h, 1d. Says `supported: false` and why when no product matches (T-6) |
+| `GET /instruments/{id}/price` (Phase 5) | Last price, bid and ask from the same product, or blank when none matches |
 | `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |
 | `GET /images/{id}`                     | Check login, redirect to a short-lived R2 URL (A-7)                                    |
 | `GET /export/trades.csv`               | CSV of trades and journal fields (R-3): the list's filters, `status` and sort, and `columns` in order; with none, everything, oldest first |

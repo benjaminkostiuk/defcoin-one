@@ -15,6 +15,7 @@ from app.api import (
     images,
     imports,
     journal,
+    market_data,
     records,
     sync,
     system,
@@ -25,6 +26,8 @@ from app.core.errors import error_responses, register_error_handlers
 from app.core.limits import BodyLimitMiddleware, BodyTooLarge, handle_body_too_large
 from app.core.settings import Settings, load_settings
 from app.db.session import create_db_engine, create_session_factory
+from app.marketdata.coinbase import CoinbaseSource
+from app.marketdata.service import MarketData
 from app.storage.r2 import R2Store
 
 API_PREFIX = "/api/v1"
@@ -33,6 +36,7 @@ API_PREFIX = "/api/v1"
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
+    app.state.market_data.source.close()
     if app.state.db_engine is not None:
         app.state.db_engine.dispose()
 
@@ -93,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.login_lock = threading.Lock()
     app.state.image_store = create_image_store(settings)
+    app.state.market_data = MarketData(CoinbaseSource())
     register_error_handlers(app)
     app.exception_handler(BodyTooLarge)(handle_body_too_large)
     # The last middleware added runs first, so a refused body still gets the cache header.
@@ -118,6 +123,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(trades.router)
     protected.include_router(journal.router)
     protected.include_router(calendar.router)
+    protected.include_router(market_data.router)
     protected.include_router(images.router)
     protected.include_router(export.router)
     app.include_router(public)
