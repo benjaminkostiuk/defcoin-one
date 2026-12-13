@@ -1,5 +1,6 @@
 import {
   CandlestickSeries,
+  CrosshairMode,
   createChart,
   createSeriesMarkers,
   type IChartApi,
@@ -34,6 +35,7 @@ import {
   type Interval,
 } from "@/features/chart/interval";
 import type { Drag, RrLevels } from "@/features/chart/levels";
+import { attachCursorTools, MeasurePrimitive } from "@/features/chart/measureTool";
 import { attachRrDrag, RrPrimitive } from "@/features/chart/rrTool";
 import type { Direction } from "@/features/chart/useTradeCandles";
 import { formatDecimal, formatPrice } from "@/lib/money";
@@ -76,6 +78,8 @@ type Handles = {
   series: ISeriesApi<"Candlestick">;
   markers: ISeriesMarkersPluginApi<Time>;
   tool: RrPrimitive;
+  measure: MeasurePrimitive;
+  cursor: ReturnType<typeof attachCursorTools>;
   colors: ChartColors;
 };
 
@@ -120,6 +124,7 @@ export function TradeChart(props: TradeChartProps) {
       grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
       rightPriceScale: { borderColor: colors.grid },
       timeScale: { borderColor: colors.grid, timeVisible: true, secondsVisible: false },
+      crosshair: { mode: CrosshairMode.Normal },
     });
     const series = chart.addSeries(CandlestickSeries, {
       upColor: CANDLE_UP,
@@ -133,7 +138,11 @@ export function TradeChart(props: TradeChartProps) {
     const tool = new RrPrimitive(colors);
     series.attachPrimitive(tool);
     const markers = createSeriesMarkers(series, []);
-    handles.current = { chart, series, markers, tool, colors };
+    const measure = new MeasurePrimitive(colors);
+    series.attachPrimitive(measure);
+    // Before the RR drag, so Shift and a click on the stop or target measures instead.
+    const cursor = attachCursorTools({ chart, series, tool: measure });
+    handles.current = { chart, series, markers, tool, measure, cursor, colors };
 
     const detachDrag = attachRrDrag({
       chart,
@@ -166,6 +175,7 @@ export function TradeChart(props: TradeChartProps) {
     chart.subscribeCrosshairMove(onMove);
 
     return () => {
+      cursor.detach();
       detachDrag();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
       chart.unsubscribeCrosshairMove(onMove);
@@ -198,6 +208,16 @@ export function TradeChart(props: TradeChartProps) {
       priceFormat: { type: "price", precision: axisDecimals, minMove: 10 ** -axisDecimals },
     });
   }, [axisDecimals]);
+
+  useEffect(() => {
+    handles.current?.measure.setDecimals(priceDecimals);
+  }, [priceDecimals]);
+
+  // A measurement belongs to the candles it was made on.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new trade or timeframe clears it
+  useEffect(() => {
+    handles.current?.cursor.clear();
+  }, [frameKey, interval]);
 
   // New candles. A refresh or earlier candles keep the view where it was; a different trade or
   // timeframe frames the trade, or stays put when what was on screen is still in the data.

@@ -81,6 +81,8 @@ All chart code lives in `features/chart/` behind our own interface, so a library
 
 - Draw buys and sells with different shape, position and color, so color is not the only cue.
 - A fill's horizontal position is its candle; its vertical position is the exact price.
+- The crosshair's horizontal line follows the pointer. Holding Ctrl holds it to the candle's nearest open, high, low or close.
+- Measure: Shift-click starts, the next click ends, and it stays until another click on the chart (dragging to pan keeps it). It shows the price change and the percent change from the start price, not leveraged or sized. Ctrl snaps its points too, Escape cancels one being made, and changing the timeframe clears it. Nothing is saved.
 - When fills overlap, show one marker with a count; hover lists each fill.
 - Hovering a row in the fills table highlights its marker, and the reverse.
 - Use `quantity` (this trade's share) and note `fill_quantity` when a fill was split.
@@ -386,7 +388,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |4|Should an RR drag save at once, or wait for a Save button?|Save on release, with Undo|
 |5|After a drag, what happens to overridden Expected RR or R?|Clear Expected RR; keep R and mark it|
 |6|May the chart move a stop to the profit side (for example, a trailed stop)?|No; the journal holds the initial stop used for R|
-|7|Which drawing tools must v1 have beyond the three? Do you need a measure tool or indicators such as EMA or VWAP?|Three tools, no indicators|
+|7|Which drawing tools must v1 have beyond the three? Do you need indicators such as EMA or VWAP? (A measure tool was added; see the chart section.)|Three tools, no indicators|
 |8|Notes: formatted editor, or Markdown with a preview?|**Decided:** Markdown with live preview, like Obsidian|
 |9|Dark mode, light mode or both?|**Decided:** light only for now|
 |10|Calendar: week start, weekends, weekly totals? How many months at once?|**Decided:** Sunday start, show weekends, no weekly totals, up to 12 consecutive months|
