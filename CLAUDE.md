@@ -18,7 +18,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 **Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
 
-**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. Unrealized PnL is our own estimate from the Coinbase price (price move on the quantity still open, no fees or funding), not a figure the exchange supplies (L-8). No raw exchange records or uploaded files are kept (the raw record part of I-7).
+**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. Unrealized PnL is our own estimate from the public price source (price move on the quantity still open, no fees or funding), not a figure the exchange supplies (L-8). No raw exchange records or uploaded files are kept (the raw record part of I-7).
 
 ## Stack
 
@@ -29,7 +29,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 | Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); CodeMirror 6 (notes, with our own Markdown live preview); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
 | Frontend libs (proposed) | `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart | Lightweight Charts v5.4 (arrow markers by time, our own RR primitive); fallback KLineChart v10 |
-| Candles and prices | Coinbase Advanced Trade public endpoints (no key; spot and US perpetuals), proxied by the backend, never stored |
+| Candles and prices | Public endpoints, no key, proxied by the backend, never stored: Binance USDⓈ-M futures for crypto perps (Coinbase when Binance lacks the market), Coinbase Advanced Trade for spot |
 | API client | `@hey-api/openapi-ts`, generated from OpenAPI |
 | Tests | pytest; Vitest, Testing Library, MSW, Playwright |
 
@@ -40,7 +40,7 @@ Prefer current docs for Table v9, DayPicker v10 and Base UI; older examples are 
 | Piece | Service |
 |---|---|
 | Frontend | Vercel Hobby (static SPA; `/api` rewrite to backend, then SPA fallback) |
-| Backend + sync | DigitalOcean App Platform, one 512 MiB instance, NYC |
+| Backend + sync | DigitalOcean App Platform, one 512 MiB instance, Toronto |
 | Database | PlanetScale Postgres, us-east-1. App: PgBouncer `:6432`, server-side prepared statements off. Schema scripts: run by hand, direct `:5432` |
 | Images, backups | Cloudflare R2 (private, separate buckets) |
 | CI/CD | GitHub Actions |
@@ -61,7 +61,7 @@ backend/
     ingest/       normalize, upsert, sync runner, scheduler
     trades/       builder, calculations, estimates, matching, rebuild
     storage/      R2 client
-    marketdata/   public price source (Coinbase), product matching, in-memory cache
+    marketdata/   public price sources (Binance, Coinbase), product matching, in-memory cache
   migrations/     numbered SQL scripts, run by hand
   tests/fixtures/
   Dockerfile

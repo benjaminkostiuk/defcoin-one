@@ -9,7 +9,7 @@ Build a client-only React app that reads and edits data through the FastAPI back
 | App type        | Single-page app built with Vite, deployed as static files on Vercel                      |
 | Components      | shadcn/ui on Tailwind CSS v4                                                             |
 | Chart           | Lightweight Charts v5.4 (decided in F5); KLineChart v10 as fallback                      |
-| Candle data     | Coinbase Advanced Trade public endpoints (perps and spot), fetched through the backend   |
+| Candle data     | Binance USDⓈ-M futures for crypto perps, Coinbase for spot, fetched through the backend  |
 | Calendar        | No new library: React DayPicker (already under shadcn's Calendar) with a custom day cell |
 | Server data     | TanStack Query over the generated Hey API client                                         |
 | Tables          | TanStack Table v9 with server-side sort, filter and paging                               |
@@ -85,24 +85,25 @@ All chart code lives in `features/chart/` behind our own interface, so a library
 - Hovering a row in the fills table highlights its marker, and the reverse.
 - Use `quantity` (this trade's share) and note `fill_quantity` when a fill was split.
 
-### Candle data (Coinbase)
+### Candle data (Binance and Coinbase)
 
-Candles come from Coinbase's public [Advanced Trade market endpoints](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/get-public-product-candles), which need no API key. They cover spot and the US perpetuals, so a perp trade gets a perp chart. The browser never calls Coinbase; it asks `GET /trades/{id}/candles` (built in backend Phase 5), and the backend fetches and normalizes the data.
+Candles come from public market endpoints that need no API key: Binance's [USDⓈ-M futures](https://developers.binance.com/docs/derivatives/usds-margined-futures/general-info) for crypto perps, and Coinbase's [Advanced Trade](https://docs.cdp.coinbase.com/api-reference/advanced-trade-api/rest-api/public/get-public-product-candles) for spot and for perps Binance does not list. The browser never calls either; it asks `GET /trades/{id}/candles`, and the backend fetches and normalizes the data.
 
-|Coinbase behavior|How we handle it|
+|Source behavior|How we handle it|
 |---|---|
-|Offers 1m, 5m, 15m, 30m, 1h, 2h, 4h, 6h and 1d|The app uses 1m, 5m, 15m, 1h, 4h and 1D, so 4h needs no workaround|
-|Fewer than 350 candles per request|The backend splits longer ranges, and refuses more than 1,500 candles|
-|May return candles before the requested start|The backend keeps a candle that was under way at `from` and drops the rest|
+|Both offer 1m, 5m, 15m, 1h, 4h and 1d|The app uses those six, so 4h needs no workaround|
+|Up to 1,500 candles per request on Binance, fewer than 350 on Coinbase|The backend splits longer ranges, and refuses more than 1,500 candles|
+|Coinbase may return candles before the requested start|The backend keeps a candle that was under way at `from` and drops the rest|
 |Intervals with no trades have no candle; data may be incomplete|The chart accepts gaps. **Proposed:** place a fill that has no candle on the previous one and keep its exact time in the tooltip|
-|Perpetual volume is in contracts, not coins|Volume comes with the market type; label it before showing it|
-|A perp trade may only have a spot product|The response says `market_type`: "perp" or "spot". Label the chart, for example "Coinbase BTC Perp" or "Coinbase BTC-USD spot". Fills may sit slightly outside a candle; PnL is unaffected|
+|Volume is in coins, except contracts for a Coinbase perpetual|The chart does not show volume; label it by source if it ever does|
+|A perp trade may only have a spot product|The response says `source` and `market_type`. The chart is labelled, for example "Binance BTCUSDT (perp)" or "Coinbase BTC-USD (spot)". Fills may sit slightly outside a candle (Binance prices are in USDT); PnL is unaffected|
 
 - **Even context.** The chart asks for 150 candles before the open and 150 after the close (fewer when the trade is recent, since nothing exists after now; an open trade follows the present). A very long trade gets less so one request fits 1,400 candles. Panning to within 50 candles of either end loads the next 300 there, older or newer (never past now; each direction stops after 10 requests). The chart first opens zoomed out to twice the width of the trade with its padding, centred on the trade (`ZOOM_OUT` in `features/chart/interval.ts`).
-- **Match instruments explicitly.** The backend maps each instrument to a product (see the backend plan, Market data). Never match on ticker alone, since the same letters can mean a different asset. Real-world-asset contracts, such as `ANT` in your sample, get no Coinbase chart.
-- **No match (agreed for v1, no second source):** the response has `supported: false` and a `reason`; show "No chart data for this instrument". SL and TP stay editable in the form (T-6).
+- **Match instruments explicitly.** The backend maps each instrument to a product (see the backend plan, Market data). Never match on ticker alone, since the same letters can mean a different asset. Real-world-asset contracts, such as `ANT` in your sample, get no chart.
+- **No match:** the response has `supported: false` and a `reason`; show "No chart data for this instrument". SL and TP stay editable in the form (T-6).
+- **Source unreachable:** show the price source error. Another source is not substituted.
 - **Day boundaries:** 4h and 1D candles start on UTC boundaries, so a daily candle begins the previous evening in ET and must still be labelled with the right day.
-- **Storage (decided):** candles are never stored. They are fetched when the journal page opens, and the backend keeps them in memory only. The [Market Data Terms of Use](https://www.coinbase.com/legal/market_data) limit use to personal or research purposes; the page could not be read automatically, so read it yourself.
+- **Storage (decided):** candles are never stored. They are fetched when the journal page opens, and the backend keeps them in memory only. Coinbase's [Market Data Terms of Use](https://www.coinbase.com/legal/market_data) limit use to personal or research purposes; the page could not be read automatically, so read it yourself. Binance's [terms](https://www.binance.com/us-to/terms) restrict some regions, Ontario among them.
 
 ### Timeframes
 
@@ -328,8 +329,8 @@ frontend/
 
 |Endpoint|Change|
 |---|---|
-|`GET /trades/{id}/candles`|**Built.** Uses Coinbase; accepts `from` and `to`; returns source, product, market type and available intervals, or `supported: false` with a reason|
-|Instruments|**Built.** Explicit Coinbase product mapping (`instrument_market_data`); `GET /instruments/{id}/price` gives the current price, and `GET /trades/unrealized` prices the open trades|
+|`GET /trades/{id}/candles`|**Built.** Uses the matched price source; accepts `from` and `to`; returns source, product, market type and available intervals, or `supported: false` with a reason|
+|Instruments|**Built.** Explicit product mapping per price source (`instrument_market_data`); `GET /instruments/{id}/price` gives the current price, and `GET /trades/unrealized` prices the open trades|
 |`PATCH /trades/{id}/journal`|Return the full recalculated trade and new `version`|
 |`GET /trades/{id}`|Include price precision (with a fallback when unknown), value sources, review flags, close reason, and the TP derived from Expected RR|
 |`GET /calendar`|Per day: net PnL, R, trade count, wins, losses, break-evens, count missing R|
@@ -369,7 +370,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |Risk|Response|
 |---|---|
 |Chart library falls short|Spike at the start of F5; keep it behind the wrapper|
-|Coinbase lacks an asset or has gaps|Say so on the chart; the page works without candles|
+|A source lacks an asset or has gaps|Say so on the chart; the page works without candles|
 |Spot and perpetual prices differ|Label the source and market type|
 |Markdown loses formatting|The text is the document, so nothing rewrites it|
 |Fast-moving libraries (Table v9, DayPicker v10, Base UI)|Pin versions; prefer current docs|
@@ -380,7 +381,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |#|Question|Proposed answer|
 |---|---|---|
 |1|Which chart library?|**Decided:** Lightweight Charts 5.4. KLineChart is the fallback if the browser checks fail|
-|2|Candle source|**Decided:** Coinbase Advanced Trade public endpoints, perps for perp trades and spot for spot. No second source in v1; TradFi and other unsupported instruments show no chart|
+|2|Candle source|**Decided:** Binance USDⓈ-M futures for crypto perps, Coinbase Advanced Trade for spot and for perps Binance lacks. No fallback when a source is unreachable; TradFi and other unsupported instruments show no chart|
 |3|Which timeframes do you use? How far back must 1m work?|1m, 5m, 15m, 1h, 4h, 1D|
 |4|Should an RR drag save at once, or wait for a Save button?|Save on release, with Undo|
 |5|After a drag, what happens to overridden Expected RR or R?|Clear Expected RR; keep R and mark it|

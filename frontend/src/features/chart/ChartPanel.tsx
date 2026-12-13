@@ -84,7 +84,7 @@ export default function ChartPanel({ trade, changes }: { trade: TradeDetail; cha
     <section aria-label="Chart" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-xs">
-          Coinbase {data.product_id} ({data.market_type})
+          {data.source} {data.product_id} ({data.market_type})
           {spotForPerp && ". Spot prices, so fills may sit off the candle"}
         </p>
         <div className="flex items-center gap-2">

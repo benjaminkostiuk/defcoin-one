@@ -1,10 +1,8 @@
 """Coinbase's public market data. No account or key; the host is fixed here."""
 
-import logging
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
@@ -18,8 +16,7 @@ from app.marketdata.base import (
     Product,
     Ticker,
 )
-
-logger = logging.getLogger(__name__)
+from app.marketdata.http import create_client, decimal, get_json, optional_decimal
 
 BASE_URL = "https://api.coinbase.com/api/v3/brokerage/market"
 GRANULARITY: dict[Interval, str] = {
@@ -35,18 +32,6 @@ CANDLES_PER_REQUEST = 300
 PAGE_SIZE = 1000
 PRODUCT_TYPES = ("SPOT", "FUTURE")
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
-RETRY_DELAY_SECONDS = 0.5
-
-
-def decimal(value: Any) -> Decimal:
-    try:
-        return Decimal(str(value))
-    except InvalidOperation:
-        raise MarketDataError("The price source sent a value that is not a number") from None
-
-
-def optional_decimal(value: Any) -> Decimal | None:
-    return decimal(value) if value not in (None, "") else None
 
 
 def parse_product(raw: dict[str, Any]) -> Product | None:
@@ -86,36 +71,14 @@ class CoinbaseSource:
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self.client = client or httpx.Client(
-            base_url=BASE_URL,
-            timeout=httpx.Timeout(10, connect=5),
-            headers={"Accept": "application/json", "User-Agent": "trade-journal"},
-        )
+        self.client = client or create_client(BASE_URL)
         self.sleep = sleep
 
     def close(self) -> None:
         self.client.close()
 
     def get(self, path: str, **params: Any) -> dict[str, Any]:
-        for attempt in (1, 2):
-            try:
-                response = self.client.get(path, params=params)
-            except httpx.TransportError as error:
-                # The library's message can quote the address.
-                reason = type(error).__name__
-                if attempt == 2:
-                    raise MarketDataError(f"The price source did not answer ({reason})") from None
-            else:
-                if response.status_code not in RETRY_STATUSES or attempt == 2:
-                    break
-            self.sleep(RETRY_DELAY_SECONDS)
-        if response.status_code != 200:
-            logger.warning("Price source answered %s for %s", response.status_code, path)
-            raise MarketDataError(f"The price source answered {response.status_code}")
-        try:
-            body = response.json()
-        except ValueError:
-            raise MarketDataError("The price source did not send JSON") from None
+        body = get_json(self.client, path, params, retry_statuses=RETRY_STATUSES, sleep=self.sleep)
         if not isinstance(body, dict):
             raise MarketDataError("The price source sent an unexpected answer")
         return body

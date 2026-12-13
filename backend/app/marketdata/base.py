@@ -47,7 +47,7 @@ class Candle:
     high: Decimal
     low: Decimal
     close: Decimal
-    # In the product's own unit: coins for spot, contracts for a perpetual.
+    # In the source's own unit: coins, except contracts for a Coinbase perpetual.
     volume: Decimal
 
 
