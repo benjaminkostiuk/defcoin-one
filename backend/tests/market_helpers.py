@@ -1,4 +1,4 @@
-"""A fake price source and Coinbase-shaped products, so no test reaches the network."""
+"""Fake price sources and their products, so no test reaches the network."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -38,12 +38,15 @@ CATALOG = [
     product("PEPE-USD", "PEPE", price="0.0036", increment="0.0000001"),
     product("SOL-EUR", "SOL", quote="EUR"),
 ]
+BINANCE_CATALOG = [
+    product("BTCUSDT", "BTC", "perp", price="46705", quote="USDT", increment="0.10"),
+    product("1000PEPEUSDT", "1000PEPE", "perp", price="3.6", quote="USDT", increment="0.0000001"),
+]
 
 
 class FakeSource:
-    name = "Coinbase"
-
-    def __init__(self, catalog: list[Product] | None = None) -> None:
+    def __init__(self, catalog: list[Product] | None = None, name: str = "Coinbase") -> None:
+        self.name = name
         self.products = CATALOG if catalog is None else catalog
         self.fails = False
         self.catalog_calls = 0
