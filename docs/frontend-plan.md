@@ -103,7 +103,7 @@ Candles come from public market endpoints that need no API key: Binance's [USDâ“
 - **No match:** the response has `supported: false` and a `reason`; show "No chart data for this instrument". SL and TP stay editable in the form (T-6).
 - **Source unreachable:** show the price source error. Another source is not substituted.
 - **Day boundaries:** 4h and 1D candles start on UTC boundaries, so a daily candle begins the previous evening in ET and must still be labelled with the right day.
-- **Storage (decided):** candles are never stored. They are fetched when the journal page opens, and the backend keeps them in memory only. Coinbase's [Market Data Terms of Use](https://www.coinbase.com/legal/market_data) limit use to personal or research purposes; the page could not be read automatically, so read it yourself. Binance's [terms](https://www.binance.com/us-to/terms) restrict some regions, Ontario among them.
+- **Storage (decided):** candles are never stored. They are fetched when the journal page opens, and the backend keeps them in memory only.
 
 ### Timeframes
 

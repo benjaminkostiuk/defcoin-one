@@ -387,8 +387,6 @@ CREATE INDEX login_attempts_recent ON login_attempts (attempted_at DESC);
 - **Binance USDⓈ-M futures** (`fapi.binance.com`), for crypto perpetuals. Only `PERPETUAL` contracts on coins are read, so no stocks, commodities, indexes or dated futures. Candles come up to 1,500 per request. Prices are in USDT and volume is in coins. The limit is 2,400 request weight a minute per IP; a 429 is not retried, since asking again earns a ban.
 - **Coinbase Advanced Trade**, for spot, and for perps Binance does not list. It has spot and the US perpetuals (`BIP-20DEC30-CDE` is "BTC Perp"), up to 349 candles per request, and its perpetual volume is in contracts. Coinbase International perpetuals are not usable: read-only since Oct 2026, with no public candles.
 
-Binance refuses some regions with HTTP 451, so the backend runs in Toronto. Binance's terms name Ontario as restricted; being able to connect does not make the use permitted.
-
 Each instrument is matched once to a product, and the result is stored with its source in `instrument_market_data`, so ingest never touches it:
 
 - A crypto perpetual wants Binance's perpetual, else Coinbase's perpetual, else Coinbase's USD spot market, labelled spot. A spot market wants Coinbase spot.
