@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Check, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { readTradeOptions } from "@/client/@tanstack/react-query.gen";
 import type { TradeDetail } from "@/client/types.gen";
 import { LoadError } from "@/components/LoadError";
@@ -20,9 +20,13 @@ import type { Entry, Field } from "@/features/journal/saveQueue";
 import { AssetIcon } from "@/features/trades/AssetIcon";
 import { CLOSE_REASONS, REVIEW_FLAGS } from "@/features/trades/columns";
 import { DirectionTag, MarketTag, OUTCOMES, OutcomeTag } from "@/features/trades/tags";
+import { UnrealizedPnl } from "@/features/trades/UnrealizedPnl";
 import { ApiError } from "@/lib/api";
 import { formatDecimal, formatMoney, formatPercent, formatPrice, formatR } from "@/lib/money";
 import { type DateStyle, formatDuration, formatTradeTimeET } from "@/lib/time";
+
+// The chart library is only fetched when a trade is opened.
+const ChartPanel = lazy(() => import("@/features/chart/ChartPanel"));
 
 function SaveStatus({ entry }: { entry: Entry | undefined }) {
   const queue = useSaveQueue();
@@ -90,7 +94,16 @@ function Summary({ trade, dateStyle }: { trade: TradeDetail; dateStyle: DateStyl
 }
 
 function Results({ trade }: { trade: TradeDetail }) {
-  if (trade.status !== "closed") return null;
+  if (trade.status !== "closed") {
+    return (
+      <p className="flex items-baseline gap-2 text-sm">
+        <span className="text-muted-foreground">Unrealized PnL</span>
+        <span className="font-semibold text-lg">
+          <UnrealizedPnl trade={trade} />
+        </span>
+      </p>
+    );
+  }
   const color = trade.outcome ? OUTCOMES[trade.outcome].text : undefined;
   return (
     <p className={`flex gap-4 font-semibold text-lg tabular-nums ${color}`}>
@@ -149,9 +162,9 @@ function Journal({
             <JournalFields trade={trade} changes={changes} focusNotes={focusNotes} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <div className="flex h-96 items-center justify-center rounded-lg border border-dashed text-muted-foreground">
-              Chart (coming in F5)
-            </div>
+            <Suspense fallback={<Skeleton aria-label="Loading chart" className="h-96" />}>
+              <ChartPanel trade={trade} changes={changes} />
+            </Suspense>
             <Fills trade={trade} dateStyle={dateStyle} />
           </div>
         </div>

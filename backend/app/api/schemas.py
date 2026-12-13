@@ -29,6 +29,7 @@ from app.exchanges.base import (
     above_zero,
     not_negative,
 )
+from app.marketdata.base import Interval, MarketType
 from app.trades.types import CashKind, Direction, Role
 
 # The database answers in its session's time zone; the API always speaks UTC (N-1).
@@ -521,3 +522,62 @@ class CalendarMonth(BaseModel):
 
 class CalendarResponse(BaseModel):
     months: list[CalendarMonth]
+
+
+MatchSource = Literal["auto", "manual", "none"]
+
+
+class MarketMatch(BaseModel):
+    """Which public price source product an answer comes from, so a chart can say so."""
+
+    # False when no product matches the instrument. `reason` then says why.
+    supported: bool
+    reason: str | None
+    source: str | None
+    product_id: str | None
+    market_type: MarketType | None
+    match_source: MatchSource
+
+
+class CandleResponse(BaseModel):
+    # When the candle starts.
+    time: UtcDatetime
+    open: Amount
+    high: Amount
+    low: Amount
+    close: Amount
+    # Coins for spot, contracts for a perpetual.
+    volume: Amount
+
+
+class CandleSeries(MarketMatch):
+    interval: Interval
+    available_intervals: list[Interval]
+    # Decimal places the source quotes prices to.
+    price_decimals: int | None
+    # Oldest first. Quiet periods have no candle.
+    candles: list[CandleResponse]
+
+
+class PriceResponse(MarketMatch):
+    price: Amount | None
+    bid: Amount | None
+    ask: Amount | None
+    # When the price was last traded at.
+    time: UtcDatetime | None
+
+
+class UnrealizedPnl(MarketMatch):
+    """An open trade priced at the public source's last trade. Fees and funding are left out."""
+
+    trade_id: UUID
+    # What is still open.
+    quantity: Amount | None
+    price: Amount | None
+    price_time: UtcDatetime | None
+    # Blank when the trade can't be priced; `reason` then says why.
+    unrealized_pnl: Amount | None
+
+
+class UnrealizedPnlList(BaseModel):
+    items: list[UnrealizedPnl]

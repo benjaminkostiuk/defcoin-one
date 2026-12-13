@@ -7,6 +7,7 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "boto3>=1.44.20",
     "fastapi>=0.165.1",
+    "httpx>=0.29.0",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
     "python-multipart>=0.0.34",
@@ -44,7 +45,6 @@ pythonpath = ["."]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
