@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import type { NumberField } from "@/features/journal/fields";
 import { AssetIcon } from "@/features/trades/AssetIcon";
 import { DirectionTag, MarketTag, OUTCOMES, OutcomeTag } from "@/features/trades/tags";
+import { UnrealizedPnl } from "@/features/trades/UnrealizedPnl";
 import {
   formatDecimal,
   formatMoney,
@@ -190,12 +191,11 @@ export const COLUMNS: TradeColumn[] = [
     cell: (trade) => <Result trade={trade} name="pnl_pct" format={formatPercent} />,
   },
   {
-    // There is no price source yet, so this stays blank (L-8).
     id: "unrealized_pnl",
     label: "Unrealized PnL",
     only: "open",
     numeric: true,
-    cell: () => DASH,
+    cell: (trade) => <UnrealizedPnl trade={trade} />,
   },
   {
     id: "duration_seconds",

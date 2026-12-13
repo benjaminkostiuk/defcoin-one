@@ -565,3 +565,19 @@ class PriceResponse(MarketMatch):
     ask: Amount | None
     # When the price was last traded at.
     time: UtcDatetime | None
+
+
+class UnrealizedPnl(MarketMatch):
+    """An open trade priced at the public source's last trade. Fees and funding are left out."""
+
+    trade_id: UUID
+    # What is still open.
+    quantity: Amount | None
+    price: Amount | None
+    price_time: UtcDatetime | None
+    # Blank when the trade can't be priced; `reason` then says why.
+    unrealized_pnl: Amount | None
+
+
+class UnrealizedPnlList(BaseModel):
+    items: list[UnrealizedPnl]

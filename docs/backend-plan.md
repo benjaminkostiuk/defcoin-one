@@ -445,6 +445,7 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 | `GET /strategies`                      | Earlier entries for suggestions; `search` returns up to 10 of the closest, typos allowed |
 | `GET /calendar?months=2026-11`         | Daily and monthly totals in $ and R, missing-R counts (K-2 to K-5); up to 12 months, same non-date filters. Each day also says how it reads in $ and in R: `net_pnl_outcome`, `r_outcome` (win, loss or breakeven) |
 | `GET /trades/{id}/candles?interval=5m` (Phase 5) | Public candles from Coinbase, fetched when asked and never stored. `from` and `to` are optional; the default is the trade with 30 candles either side, at most 1,500 candles. Intervals 1m, 5m, 15m, 1h, 4h, 1d. Says `supported: false` and why when no product matches (T-6) |
+| `GET /trades/unrealized` (Phase 5) | Every open trade priced at the product's last trade: (price − average entry) × quantity still open, sign flipped for shorts. No fees, funding or partial closes. Blank with a `reason` when a trade can't be priced, and one failure never fails the others (L-8) |
 | `GET /instruments/{id}/price` (Phase 5) | Last price, bid and ask from the same product, or blank when none matches |
 | `POST /trades/{id}/images`             | Upload a pasted image: PNG, JPEG, GIF or WebP, 8 MB limit                              |
 | `GET /images/{id}`                     | Check login, redirect to a short-lived R2 URL (A-7)                                    |

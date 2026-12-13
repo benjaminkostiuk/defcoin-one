@@ -12,7 +12,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.cli import main
-from app.db.models import Connection, Fill, Instrument, InstrumentMarketData, SyncRun
+from app.db.models import (
+    Connection,
+    Fill,
+    Instrument,
+    InstrumentMarketData,
+    SyncRun,
+    Trade,
+    TradeFill,
+)
 from app.marketdata.service import MarketData
 from tests.helpers import BEARER, client
 from tests.market_helpers import NOW, FakeSource, product
@@ -457,3 +465,108 @@ def test_force_skips_the_liveness_check(database_url: str, monkeypatch: pytest.M
 
     with database(database_url) as db:
         assert db.scalars(select(InstrumentMarketData.product_id)).all() == ["ANT-USD"]
+
+
+def add_parts(database_url: str, trade_id: UUID, parts: list[tuple[str, str]]) -> None:
+    """The fills of a trade, as (role, quantity), which say how much is still open."""
+    with database(database_url) as db, db.begin():
+        trade = db.get_one(Trade, trade_id)
+        run = SyncRun(connection_id=trade.connection_id, method="csv", status="succeeded")
+        db.add(run)
+        db.flush()
+        for role, quantity in parts:
+            fill = Fill(
+                connection_id=trade.connection_id,
+                instrument_id=trade.instrument_id,
+                external_id=str(uuid4()),
+                side="buy" if (role == "open") == (trade.direction == "long") else "sell",
+                quantity=Decimal(quantity),
+                price=trade.open_price,
+                executed_at=START,
+                source="csv",
+                sync_run_id=run.id,
+            )
+            db.add(fill)
+            db.flush()
+            db.add(
+                TradeFill(trade_id=trade_id, fill_id=fill.id, role=role, quantity=Decimal(quantity))
+            )
+
+
+def unrealized(api: TestClient) -> Any:
+    response = api.get("/api/v1/trades/unrealized", headers=BEARER)
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+def open_trade(database_url: str, asset: str = "BTC", direction: str = "long") -> UUID:
+    return add_trade(
+        database_url, asset=asset, status="open", direction=direction, open_price="46000"
+    )
+
+
+# The fake source's last trade is at 46705.5, which is 705.5 above the entry.
+@pytest.mark.parametrize(
+    ("direction", "parts", "quantity", "pnl"),
+    [
+        ("long", [("open", "2")], "2", "1411"),
+        ("short", [("open", "2")], "2", "-1411"),
+        ("long", [("open", "2"), ("close", "1.5")], "0.5", "352.75"),
+        ("short", [("open", "0.1"), ("open", "0.2"), ("close", "0.1")], "0.2", "-141.1"),
+    ],
+)
+def test_an_open_trade_is_priced_on_what_is_still_open(
+    database_url: str, direction: str, parts: list[tuple[str, str]], quantity: str, pnl: str
+) -> None:
+    api, _ = ready(database_url)
+    trade_id = open_trade(database_url, direction=direction)
+    add_parts(database_url, trade_id, parts)
+
+    [item] = unrealized(api)
+
+    assert item["trade_id"] == str(trade_id)
+    assert (item["quantity"], item["price"], item["unrealized_pnl"]) == (quantity, "46705.5", pnl)
+    assert item["price_time"] == "2026-01-05T18:00:00Z"
+    assert (item["source"], item["market_type"], item["reason"]) == ("Coinbase", "perp", None)
+
+
+def test_only_open_trades_are_priced(database_url: str) -> None:
+    api, source = ready(database_url)
+    add_trade(database_url, asset="BTC")
+
+    assert unrealized(api) == []
+    assert source.ticker_calls == []
+
+
+@pytest.mark.parametrize(
+    ("asset", "fails", "supported", "reason"),
+    [
+        ("ZZZ", False, False, "No live USD product for ZZZ"),
+        ("BTC", True, False, "The price source is unavailable"),
+    ],
+)
+def test_a_trade_that_cannot_be_priced_says_why(
+    database_url: str, asset: str, fails: bool, supported: bool, reason: str
+) -> None:
+    api, source = ready(database_url)
+    source.fails = fails
+    add_parts(database_url, open_trade(database_url, asset), [("open", "2")])
+
+    [item] = unrealized(api)
+
+    assert (item["supported"], item["price"], item["unrealized_pnl"]) == (supported, None, None)
+    assert item["reason"] == reason
+
+
+def test_one_trade_without_a_price_does_not_stop_the_others(database_url: str) -> None:
+    api, _ = ready(database_url)
+    for asset in ("ZZZ", "BTC"):
+        add_parts(database_url, open_trade(database_url, asset), [("open", "2")])
+
+    assert sorted(item["unrealized_pnl"] or "" for item in unrealized(api)) == ["", "1411"]
+
+
+def test_unrealized_pnl_needs_a_login(database_url: str) -> None:
+    api, _ = ready(database_url)
+
+    assert api.get("/api/v1/trades/unrealized").status_code == 401
