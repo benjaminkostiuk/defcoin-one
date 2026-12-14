@@ -12,15 +12,13 @@ import {
 import { formatDecimal, formatMoney, formatPrice } from "@/lib/money";
 import { type DateStyle, formatDateTimeET, formatTradeTimeET } from "@/lib/time";
 
-// Sides are filled chips and roles are outlined ones, so the two columns read apart.
+// Sides are filled chips and roles are outlined ones, so the two columns read apart. Both take the
+// side's color: a buy is green and a sell red, whether it opens or closes a long or a short.
 const SIDES = {
-  buy: { label: "Buy", className: "bg-win-tint text-win" },
-  sell: { label: "Sell", className: "bg-loss-tint text-loss" },
+  buy: { label: "Buy", filled: "bg-win-tint text-win", outlined: "border-win/50 text-win" },
+  sell: { label: "Sell", filled: "bg-loss-tint text-loss", outlined: "border-loss/50 text-loss" },
 };
-const ROLES = {
-  open: { label: "Open", className: "border-loss/50 text-loss" },
-  close: { label: "Close", className: "border-win/50 text-win" },
-};
+const ROLES = { open: "Open", close: "Close" };
 
 /** Every fill of the trade, oldest first (T-1). */
 export function Fills({ trade, dateStyle }: { trade: TradeDetail; dateStyle: DateStyle }) {
@@ -49,12 +47,12 @@ export function Fills({ trade, dateStyle }: { trade: TradeDetail; dateStyle: Dat
                 {formatTradeTimeET(fill.executed_at, dateStyle)}
               </TableCell>
               <TableCell>
-                <Badge className={SIDES[fill.side].className}>{SIDES[fill.side].label}</Badge>
+                <Badge className={SIDES[fill.side].filled}>{SIDES[fill.side].label}</Badge>
                 {fill.kind !== "trade" && ` (${fill.kind})`}
               </TableCell>
               <TableCell>
-                <Badge variant="outline" className={ROLES[fill.role].className}>
-                  {ROLES[fill.role].label} {direction}
+                <Badge variant="outline" className={SIDES[fill.side].outlined}>
+                  {ROLES[fill.role]} {direction}
                 </Badge>
               </TableCell>
               <TableCell className="text-right">

@@ -178,7 +178,7 @@ Built in F6 (`features/calendar/`). shadcn/ui is enough: its [Calendar is built 
 |`/connections`|List, add, rename, delete|
 |`/connections/$connectionId/import`|Choose CSV files, review rows, import|
 
-The shell has the side panel (Trades, Connections, server status, Mask, log out) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer. The side panel is white under the ₿ logo and "Defcoin One"; the current page is filled black and a hover is grey. A healthy server reads "System Operational" in green.
+The shell has the side panel (tall Trades and Connections links, then Mask, log out and, at the very bottom, server status) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer. The side panel is white under the ₿ logo and "Defcoin One"; the current page is filled black and a hover is grey. A healthy server reads "System Operational" in green.
 
 ### Masking
 

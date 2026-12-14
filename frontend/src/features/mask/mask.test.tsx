@@ -178,11 +178,11 @@ describe.each(VIEWS)("the $view", ({ path, find, ready, hidden, kept }) => {
     fakeData();
     renderApp(path);
 
-    const element = await waitFor(async () => {
-      const found = await find();
-      expect(found.textContent).toContain(ready === "+$12.40" && masked ? MASK : ready);
-      return found;
-    });
+    // Waited for apart: the drawer's first load is slow on a busy machine, then its trade arrives.
+    const element = await find();
+    await waitFor(() =>
+      expect(element.textContent).toContain(ready === "+$12.40" && masked ? MASK : ready),
+    );
 
     const text = words(element);
     for (const amount of hidden) expect(text.includes(amount)).toBe(!masked);

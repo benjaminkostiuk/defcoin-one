@@ -227,14 +227,21 @@ describe("the drawer", () => {
   });
 
   test.each([
-    ["long", "BuyOpen Long"],
-    ["short", "BuyOpen Short"],
-  ] as const)("names what a fill opened on a %s trade", async (direction, cells) => {
-    setup({ direction });
-    const dialog = await openDrawer();
+    ["long", "buy", "open", "Open Long", "text-win"],
+    ["long", "sell", "close", "Close Long", "text-loss"],
+    ["short", "sell", "open", "Open Short", "text-loss"],
+    ["short", "buy", "close", "Close Short", "text-win"],
+  ] as const)(
+    "on a %s trade, a %s to %s reads %j in %s",
+    async (direction, side, role, name, color) => {
+      const fill = detail().fills[0] as TradeDetail["fills"][number];
+      setup({ direction, fills: [{ ...fill, side, role }] });
+      const dialog = await openDrawer();
 
-    expect(dialog.getByRole("table", { name: "Fills" }).textContent).toContain(cells);
-  });
+      const fills = within(dialog.getByRole("table", { name: "Fills" }));
+      expect(fills.getByText(name).className).toContain(color);
+    },
+  );
 
   test.each([
     ["closed", true],
