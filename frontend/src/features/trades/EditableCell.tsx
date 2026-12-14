@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toasts } from "@/components/ui/toast";
 import {
   FIELD_LABELS,
+  isMoney,
   latest,
   type NumberField,
   numberChange,
@@ -36,6 +37,7 @@ import { useEntry, useSaveQueue } from "@/features/journal/JournalProvider";
 import { StrategyInput } from "@/features/journal/StrategyInput";
 import type { Changes, Field } from "@/features/journal/saveQueue";
 import type { Editor, TradeColumn } from "@/features/trades/columns";
+import { useMasked } from "@/lib/mask";
 
 export type OpenTrade = (id: string, focusNotes?: boolean) => void;
 export const OpenTradeContext = createContext<OpenTrade>(() => {});
@@ -333,6 +335,7 @@ export function EditableCell({
   column: TradeColumn & { edit: Editor };
 }) {
   const open = useContext(OpenTradeContext);
+  const masked = useMasked();
   const entry = useEntry(trade.id);
   const current = latest(trade, entry);
   const changes = unsavedOf(entry);
@@ -358,6 +361,9 @@ export function EditableCell({
       column.cell(current)
     );
   const props = { trade: current, changes, label: column.label, children };
+
+  // A hidden amount can't be edited: the editor, or what was just typed, would show it.
+  if (masked && field !== null && isMoney(field)) return column.cell(current);
 
   switch (edit.kind) {
     case "number":

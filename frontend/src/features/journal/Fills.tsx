@@ -1,4 +1,5 @@
 import type { TradeDetail } from "@/client/types.gen";
+import { Private } from "@/components/Private";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -57,12 +58,12 @@ export function Fills({ trade, dateStyle }: { trade: TradeDetail; dateStyle: Dat
                 </Badge>
               </TableCell>
               <TableCell className="text-right">
-                {formatDecimal(fill.quantity)}
+                <Private>{formatDecimal(fill.quantity)}</Private>
                 {/* One fill that flipped the position belongs partly to the next trade. */}
                 {fill.quantity !== fill.fill_quantity && (
                   <span className="text-muted-foreground">
                     {" "}
-                    of {formatDecimal(fill.fill_quantity)}
+                    of <Private>{formatDecimal(fill.fill_quantity)}</Private>
                   </span>
                 )}
               </TableCell>
@@ -70,7 +71,7 @@ export function Fills({ trade, dateStyle }: { trade: TradeDetail; dateStyle: Dat
                 {formatPrice(fill.price, trade.price_decimals)}
               </TableCell>
               <TableCell className="text-right">
-                {fill.fee === null ? "—" : formatMoney(fill.fee)}
+                {fill.fee === null ? "—" : <Private>{formatMoney(fill.fee)}</Private>}
               </TableCell>
             </TableRow>
           ))}

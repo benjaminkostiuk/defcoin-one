@@ -5,10 +5,10 @@ import { renderApp } from "@/test/renderApp";
 import { apiError, fakeBackend, server } from "@/test/server";
 
 test.each([
-  ["ok", "ok", "Server and database OK", false],
+  ["ok", "ok", "System Operational", false],
   ["error", "ok", "Database unavailable", true],
   // The database is not to blame when only image storage is down.
-  ["ok", "error", "Server and database OK", false],
+  ["ok", "error", "System Operational", false],
 ] as const)("database %s, images %s reads %j", async (database, images, label, banner) => {
   fakeBackend(true, database, images);
 

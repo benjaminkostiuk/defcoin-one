@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { useServerStatus } from "@/features/status/useServerStatus";
@@ -14,7 +15,12 @@ export function ServerStatus() {
   const { state, label } = useServerStatus();
   const Icon = ICONS[state];
   return (
-    <p className="flex items-center gap-2 px-2 text-muted-foreground text-xs">
+    <p
+      className={cn(
+        "flex items-center gap-2 px-2 text-xs",
+        state === "ok" ? "text-win" : "text-muted-foreground",
+      )}
+    >
       <Icon aria-hidden className="size-4 shrink-0" />
       {label}
     </p>

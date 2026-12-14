@@ -5,6 +5,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "rea
 import { readTradeOptions } from "@/client/@tanstack/react-query.gen";
 import type { TradeDetail } from "@/client/types.gen";
 import { LoadError } from "@/components/LoadError";
+import { Private } from "@/components/Private";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ConflictDialog } from "@/features/journal/ConflictDialog";
 import { Fills } from "@/features/journal/Fills";
-import { FIELD_LABELS, latest, targetOf, unsavedOf } from "@/features/journal/fields";
+import { FIELD_LABELS, isMoney, latest, targetOf, unsavedOf } from "@/features/journal/fields";
 import { JournalFields } from "@/features/journal/JournalFields";
 import { useEntry, useSaveQueue } from "@/features/journal/JournalProvider";
 import type { Entry, Field } from "@/features/journal/saveQueue";
@@ -22,6 +23,7 @@ import { CLOSE_REASONS, REVIEW_FLAGS } from "@/features/trades/columns";
 import { DirectionTag, MarketTag, OUTCOMES, OutcomeTag } from "@/features/trades/tags";
 import { UnrealizedPnl } from "@/features/trades/UnrealizedPnl";
 import { ApiError } from "@/lib/api";
+import { MASK, useMasked } from "@/lib/mask";
 import { formatDecimal, formatMoney, formatPercent, formatPrice, formatR } from "@/lib/money";
 import { type DateStyle, formatDuration, formatTradeTimeET } from "@/lib/time";
 
@@ -62,8 +64,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const orDash = (value: string | null, format: (value: string) => string) =>
+const orDash = (value: string | null, format: (value: string) => ReactNode) =>
   value === null ? "—" : format(value);
+
+// Amounts of money, which masking hides.
+const money = (value: string) => <Private>{formatMoney(value)}</Private>;
+const signedMoney = (value: string) => <Private>{formatMoney(value, { signed: true })}</Private>;
 
 function Summary({ trade, dateStyle }: { trade: TradeDetail; dateStyle: DateStyle }) {
   const time = (at: string | null) => (at ? formatTradeTimeET(at, dateStyle) : "—");
@@ -76,15 +82,15 @@ function Summary({ trade, dateStyle }: { trade: TradeDetail; dateStyle: DateStyl
       <Fact label="Duration">
         {trade.duration_seconds === null ? "—" : formatDuration(trade.duration_seconds)}
       </Fact>
-      <Fact label="Size">{formatDecimal(trade.size)}</Fact>
+      <Fact label="Size">
+        <Private>{formatDecimal(trade.size)}</Private>
+      </Fact>
       <Fact label="Entry">{price(trade.open_price)}</Fact>
       <Fact label="Exit">{orDash(trade.close_price, price)}</Fact>
-      <Fact label="Gross PnL">
-        {orDash(trade.gross_pnl, (value) => formatMoney(value, { signed: true }))}
-      </Fact>
-      <Fact label="Fees">{orDash(trade.fees, formatMoney)}</Fact>
-      <Fact label="Funding">{orDash(trade.funding, formatMoney)}</Fact>
-      <Fact label="Initial risk">{orDash(trade.initial_risk, formatMoney)}</Fact>
+      <Fact label="Gross PnL">{orDash(trade.gross_pnl, signedMoney)}</Fact>
+      <Fact label="Fees">{orDash(trade.fees, money)}</Fact>
+      <Fact label="Funding">{orDash(trade.funding, money)}</Fact>
+      <Fact label="Initial risk">{orDash(trade.initial_risk, money)}</Fact>
       <Fact label="Connection">
         {connection.deleted ? `${connection.nickname} (deleted)` : connection.nickname}
       </Fact>
@@ -107,7 +113,7 @@ function Results({ trade }: { trade: TradeDetail }) {
   const color = trade.outcome ? OUTCOMES[trade.outcome].text : undefined;
   return (
     <p className={`flex gap-4 font-semibold text-lg tabular-nums ${color}`}>
-      <span>{orDash(trade.net_pnl, (value) => formatMoney(value, { signed: true }))}</span>
+      <span>{orDash(trade.net_pnl, signedMoney)}</span>
       <span>{orDash(trade.r_multiple, formatR)}</span>
       <span>{orDash(trade.pnl_pct, formatPercent)}</span>
     </p>
@@ -177,6 +183,7 @@ function Journal({
 /** A trade that was merged away, with anything typed for it that never got saved. */
 function Gone({ entry }: { entry: Entry | undefined }) {
   const queue = useSaveQueue();
+  const masked = useMasked();
   const unsaved = Object.entries(unsavedOf(entry)) as [Field, unknown][];
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -188,7 +195,10 @@ function Gone({ entry }: { entry: Entry | undefined }) {
             readOnly
             aria-label="Unsaved changes"
             value={unsaved
-              .map(([field, value]) => `${FIELD_LABELS[field]}:\n${value ?? ""}`)
+              .map(([field, value]) => {
+                const shown = masked && isMoney(field) && value ? MASK : (value ?? "");
+                return `${FIELD_LABELS[field]}:\n${shown}`;
+              })
               .join("\n\n")}
           />
           <Button variant="outline" className="self-start" onClick={() => queue.discard(entry.id)}>

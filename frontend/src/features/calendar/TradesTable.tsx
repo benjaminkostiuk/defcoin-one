@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import type { TradeRow } from "@/client/types.gen";
+import { Private } from "@/components/Private";
 import {
   Table,
   TableBody,
@@ -90,7 +91,11 @@ export function TradesTable({
                 <DirectionTag direction={trade.direction} />
               </TableCell>
               <TableCell className={cn(cell, "text-right", color)}>
-                {trade.net_pnl === null ? DASH : formatMoney(trade.net_pnl, { signed: true })}
+                {trade.net_pnl === null ? (
+                  DASH
+                ) : (
+                  <Private>{formatMoney(trade.net_pnl, { signed: true })}</Private>
+                )}
               </TableCell>
               <TableCell className={cn(cell, "text-right", color)}>
                 {trade.r_multiple === null ? DASH : formatR(trade.r_multiple)}

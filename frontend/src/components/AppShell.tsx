@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
-import { ArrowLeftRight, LogOut, Plug } from "lucide-react";
+import { cn } from "cn";
+import { ArrowLeftRight, Eye, EyeOff, LogOut, Plug } from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -11,7 +12,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 import {
   Sidebar,
   SidebarContent,
@@ -28,22 +28,33 @@ import { Toaster } from "@/components/ui/toast";
 import { useLogout } from "@/features/auth/useLogout";
 import { JournalProvider, useSaveQueue } from "@/features/journal/JournalProvider";
 import { ServerBanner, ServerStatus } from "@/features/status/ServerStatus";
+import { MaskContext, useMasked, useStoredMask } from "@/lib/mask";
 
 const PAGES = [
   { to: "/trades", label: "Trades", Icon: ArrowLeftRight },
   { to: "/connections", label: "Connections", Icon: Plug },
 ] as const;
 
+// The selected page is solid black, so it stands apart from the grey of a hover.
+const SELECTED =
+  "data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary data-active:hover:text-primary-foreground data-active:active:bg-primary data-active:active:text-primary-foreground";
+
 export function AppShell() {
+  const [masked, toggleMask] = useStoredMask();
   return (
-    <JournalProvider>
-      <Shell />
-      <Toaster />
-    </JournalProvider>
+    // Around everything, so the drawer and pop-ups hide their amounts too.
+    <MaskContext value={masked}>
+      <JournalProvider>
+        <Shell onToggleMask={toggleMask} />
+        <Toaster />
+      </JournalProvider>
+    </MaskContext>
   );
 }
 
-function Shell() {
+function Shell({ onToggleMask }: { onToggleMask: () => void }) {
+  const masked = useMasked();
+  const MaskIcon = masked ? Eye : EyeOff;
   const pathname = useLocation({ select: (location) => location.pathname });
   const queue = useSaveQueue();
   const logout = useLogout(() => queue.clear());
@@ -52,14 +63,23 @@ function Shell() {
   return (
     <SidebarProvider>
       <Sidebar collapsible="none" className="sticky top-0 h-svh border-r">
-        <SidebarHeader className="px-4 py-3 font-semibold">DefCoin One</SidebarHeader>
+        <SidebarHeader className="flex-row items-center gap-2 px-4 py-3 font-semibold text-base">
+          <img src="/favicon.svg" alt="" className="size-6" />
+          Defcoin One
+        </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <nav aria-label="Main">
               <SidebarMenu>
                 {PAGES.map(({ to, label, Icon }) => (
                   <SidebarMenuItem key={to}>
-                    <SidebarMenuButton isActive={pathname.startsWith(to)} render={<Link to={to} />}>
+                    <SidebarMenuButton
+                      // Tall, since there are only a couple of pages to fill the space.
+                      size="lg"
+                      className={cn("px-3", SELECTED)}
+                      isActive={pathname.startsWith(to)}
+                      render={<Link to={to} />}
+                    >
                       <Icon aria-hidden />
                       <span>{label}</span>
                     </SidebarMenuButton>
@@ -70,20 +90,29 @@ function Shell() {
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <ServerStatus />
           {logout.isError && (
             <p role="alert" className="px-2 text-destructive text-xs">
               Couldn't log out. You're still logged in.
             </p>
           )}
-          <Button
-            variant="ghost"
-            disabled={logout.isPending}
-            onClick={() => (queue.hasUnsaved() ? setConfirming(true) : logout.mutate({}))}
-          >
-            <LogOut aria-hidden />
-            Log out
-          </Button>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={onToggleMask}>
+                <MaskIcon aria-hidden />
+                <span>{masked ? "Unmask" : "Mask"}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                disabled={logout.isPending}
+                onClick={() => (queue.hasUnsaved() ? setConfirming(true) : logout.mutate({}))}
+              >
+                <LogOut aria-hidden />
+                <span>Log out</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+          <ServerStatus />
         </SidebarFooter>
       </Sidebar>
       {/* `min-w-0`: a wide table scrolls inside the page instead of stretching it. */}

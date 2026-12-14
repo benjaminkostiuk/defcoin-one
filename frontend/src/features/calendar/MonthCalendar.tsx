@@ -18,6 +18,7 @@ import { TradesTable } from "@/features/calendar/TradesTable";
 import { amountOf, formatUnit, signColor, type Unit } from "@/features/calendar/units";
 import type { scopeOf } from "@/features/trades/search";
 import { OUTCOMES } from "@/features/trades/tags";
+import { useMasked } from "@/lib/mask";
 import { type DateStyle, dateToDay, dayToDate, formatDay, formatMonth, todayET } from "@/lib/time";
 
 export type Scope = ReturnType<typeof scopeOf>;
@@ -56,6 +57,7 @@ function Outcomes({ day }: { day: CalendarDay }) {
 /** What happened on a day: its totals at once, then its trades as they arrive. */
 function DayDetails({ date, day }: { date: string; day: CalendarDay }) {
   const cells = useContext(Context);
+  const masked = useMasked();
   const trades = useQuery({
     ...listTradesOptions({
       query: {
@@ -81,7 +83,7 @@ function DayDetails({ date, day }: { date: string; day: CalendarDay }) {
         </p>
       </div>
       <p>
-        <span className={signColor(day.net_pnl)}>{formatUnit(day.net_pnl, "usd")}</span>
+        <span className={signColor(day.net_pnl)}>{formatUnit(day.net_pnl, "usd", { masked })}</span>
         {" · "}
         <span className={signColor(day.r)}>{formatUnit(day.r, "r")}</span>
         {day.missing_r > 0 && (
@@ -111,11 +113,12 @@ const fontFor = (text: string) => {
 
 /** A day's result as a colored circle. The sign says the same as the color. */
 function Bubble({ day, unit }: { day: CalendarDay; unit: Unit }) {
+  const masked = useMasked();
   const outcome = unit === "usd" ? day.net_pnl_outcome : day.r_outcome;
   // R covers only some of the day's trades.
   const partial = unit === "r" && day.missing_r > 0 && day.missing_r < day.trades;
   // Whole dollars and one place of R: a circle has little room.
-  const text = formatUnit(amountOf(day, unit), unit, { short: true });
+  const text = formatUnit(amountOf(day, unit), unit, { short: true, masked });
   return (
     <span
       className={cn(
@@ -137,11 +140,11 @@ function Bubble({ day, unit }: { day: CalendarDay; unit: Unit }) {
   );
 }
 
-function summary(day: CalendarDay, unit: Unit) {
+function summary(day: CalendarDay, unit: Unit, masked: boolean) {
   const trades = `${day.trades} ${day.trades === 1 ? "trade" : "trades"}`;
   const outcome = unit === "usd" ? day.net_pnl_outcome : day.r_outcome;
   const result = outcome ? `, ${OUTCOMES[outcome].label.toLowerCase()}` : "";
-  return `${trades}, ${formatUnit(amountOf(day, unit), unit)}${result}`;
+  return `${trades}, ${formatUnit(amountOf(day, unit), unit, { masked })}${result}`;
 }
 
 function DayCell({
@@ -152,6 +155,7 @@ function DayCell({
   ...props
 }: ComponentProps<typeof DayButton>) {
   const cells = useContext(Context);
+  const masked = useMasked();
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (modifiers.focused) ref.current?.focus();
@@ -171,7 +175,9 @@ function DayCell({
       data-picked={picked}
       data-edge={edge}
       aria-label={
-        data && cells ? `${props["aria-label"]}: ${summary(data, cells.unit)}` : props["aria-label"]
+        data && cells
+          ? `${props["aria-label"]}: ${summary(data, cells.unit, masked)}`
+          : props["aria-label"]
       }
       className={cn(
         "relative flex size-full min-w-0 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[picked=true]:bg-muted data-[edge=true]:ring-2 data-[edge=true]:ring-primary",
@@ -213,6 +219,7 @@ export function MonthCalendar({
   onPick: (day: string) => void;
 }) {
   const { totals } = month;
+  const masked = useMasked();
   const value = amountOf(totals, unit);
   const cells: Cells = {
     days: new Map(month.days.map((day) => [day.date, day])),
@@ -227,7 +234,9 @@ export function MonthCalendar({
       <div className="flex items-baseline justify-between gap-3 px-2">
         <h3 className="font-semibold text-lg">{heading}</h3>
         <p className="text-sm tabular-nums">
-          <span className={cn("font-semibold", signColor(value))}>{formatUnit(value, unit)}</span>
+          <span className={cn("font-semibold", signColor(value))}>
+            {formatUnit(value, unit, { masked })}
+          </span>
           <span className="text-muted-foreground">
             {" · "}
             {totals.trades} {totals.trades === 1 ? "trade" : "trades"}

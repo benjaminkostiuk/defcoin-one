@@ -16,6 +16,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import {
   FIELD_LABELS,
+  isMoney,
   latest,
   NUMBER_FIELDS,
   type NumberField,
@@ -31,6 +32,7 @@ import { NotesEditor } from "@/features/journal/notes/NotesEditor";
 import { StrategyInput } from "@/features/journal/StrategyInput";
 import type { Changes } from "@/features/journal/saveQueue";
 import { OUTCOMES } from "@/features/trades/tags";
+import { MASK, useMasked } from "@/lib/mask";
 import { formatPrice } from "@/lib/money";
 
 /** How long after the last keystroke text is saved. */
@@ -46,6 +48,9 @@ function NumberInput({ trade, changes, field }: Props & { field: NumberField }) 
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const label = FIELD_LABELS[field];
+  const masked = useMasked();
+  // Editing would show the number, so a hidden amount is read only.
+  const hidden = masked && isMoney(field);
 
   const commit = () => {
     if (draft === null) return;
@@ -96,8 +101,17 @@ function NumberInput({ trade, changes, field }: Props & { field: NumberField }) 
         aria-invalid={error !== null}
         aria-describedby={error ? `${id}-error` : undefined}
         placeholder={unsaved && value === null ? "Recalculating…" : "—"}
-        value={draft ?? (value === null ? "" : NUMBER_FIELDS[field].format(value, trade))}
-        onFocus={() => setDraft((current) => current ?? value ?? "")}
+        readOnly={hidden}
+        value={
+          hidden
+            ? value === null
+              ? ""
+              : MASK
+            : (draft ?? (value === null ? "" : NUMBER_FIELDS[field].format(value, trade)))
+        }
+        onFocus={() => {
+          if (!hidden) setDraft((current) => current ?? value ?? "");
+        }}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {

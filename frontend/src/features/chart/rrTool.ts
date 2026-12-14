@@ -36,6 +36,8 @@ export type RrState = {
   /** Position size, for the dollar amounts. */
   size: number;
   decimals: number;
+  /** Whether dollar amounts are hidden. */
+  masked: boolean;
 };
 
 type Geometry = { x1: number; x2: number; entry: number; stop: number; target: number };
@@ -51,7 +53,13 @@ const FONT = "12px system-ui, sans-serif";
  */
 export class RrPrimitive implements ISeriesPrimitive<Time> {
   private param: SeriesAttachedParameter<Time> | null = null;
-  private state: RrState = { levels: null, span: null, size: 0, decimals: 2 };
+  private state: RrState = {
+    levels: null,
+    span: null,
+    size: 0,
+    decimals: 2,
+    masked: false,
+  };
   private preview: RrLevels | null = null;
   private active: Handle | null = null;
   private hovered = false;
@@ -197,7 +205,7 @@ export class RrPrimitive implements ISeriesPrimitive<Time> {
     const g = this.geometry();
     const levels = this.shown();
     if (!g || !levels) return;
-    const { size, decimals } = this.state;
+    const { size, decimals, masked } = this.state;
     const { muted } = this.colors;
 
     const line = (y: number, color: string, dashed: boolean, lineWidth: number) => {
@@ -234,7 +242,7 @@ export class RrPrimitive implements ISeriesPrimitive<Time> {
     // The numbers show only while the pointer is over the tool or a handle is dragged.
     if (!this.hovered && !this.active) return;
     const text = (handle: Handle) => {
-      const label = labelLevel(levels, handle, size, decimals);
+      const label = labelLevel(levels, handle, size, decimals, masked);
       const derived = handle === "stop" ? levels.stopDerived : levels.targetDerived;
       const name = handle === "stop" ? "SL" : "TP";
       return `${name}  ${label.distance}  ${label.amount}${derived ? "  est." : ""}`;

@@ -178,7 +178,17 @@ Built in F6 (`features/calendar/`). shadcn/ui is enough: its [Calendar is built 
 |`/connections`|List, add, rename, delete|
 |`/connections/$connectionId/import`|Choose CSV files, review rows, import|
 
-The shell has the side panel (Trades, Connections, sync status, log out) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer.
+The shell has the side panel (Trades, Connections, server status, Mask, log out) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer. The side panel is white under the ₿ logo and "Defcoin One"; the current page is filled black and a hover is grey. A healthy server reads "System Operational" in green.
+
+### Masking
+
+For screenshots and showing the app, **Mask** (closed eye) in the side panel turns money amounts and position sizes into `****`; **Unmask** (open eye) brings them back. The choice is kept in `localStorage`.
+
+- **Hidden:** net, gross and unrealized PnL, fees, funding, initial risk, size, fill quantities and fees, the calendar's dollar totals and day circles, the RR tool's dollar amounts and quantities in the import review.
+- **Shown:** prices, PnL %, return on margin and equity, R, win rate, win and loss counts, outcomes. Green and red stay.
+- Net PnL can't be edited while masked, since its editor would show it.
+- **Not covered:** the CSV export, and your own text and screenshots in the journal.
+- Wrap new amounts in `components/Private.tsx`; for plain strings and canvas drawing, use `useMasked()` from `lib/mask.ts`.
 
 ### List view
 
@@ -191,7 +201,7 @@ Built in F3. A large List / Calendar switch sits centered at the top; open and p
 - **Numbers:** money to 2 places, prices at the row's `price_decimals`, quantities in full. Blanks show a dash. Unrealized PnL (L-8, built) shows on open rows and in the drawer header with the time of its price, from `GET /trades/unrealized`, asked again every 30 seconds. The server calculates it; the browser only formats it. A trade that can't be priced shows a dash whose tooltip says why, and a perpetual priced from spot says "spot".
 - **Dates:** a Date Format dropdown offers `2026-05-04 14:30`, `Mon, May 4 2026, 14:30` or `Mon, May 4 2026, 2:30 PM`, always ET.
 - **Filters** (past trades and their totals only): date range by close or open date (a Calendar in range mode), asset, direction, outcome, strategy and connection. The connection list holds current connections; trades from deleted ones show under "All".
-- **State:** view, filters, sort, page and page size live in the URL, so Back and reload restore them. Each table's columns and order, and the date format, are kept in `localStorage`.
+- **State:** view, filters, sort, page and page size live in the URL, so Back and reload restore them. Each table's columns and order, the date format and masking are kept in `localStorage`.
 - Sorting: first click descending, then ascending. Each table has its own sort. Past trades page at 25, 50 (default) or 100; open trades are not paged. With at most 100 rows a page, no row virtualization is needed.
 - Totals come from `GET /trades/summary`, never from the visible page (L-6).
 - **Opening a trade (F4):** a click on a row, or on the asset for keyboard users, opens its drawer.

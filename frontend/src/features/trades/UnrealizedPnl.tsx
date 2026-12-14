@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { listUnrealizedPnlOptions } from "@/client/@tanstack/react-query.gen";
 import type { TradeRow } from "@/client/types.gen";
+import { Private } from "@/components/Private";
 import { OUTCOMES } from "@/features/trades/tags";
 import { formatDecimal, formatMoney } from "@/lib/money";
 import { formatClockET, formatDateTimeET } from "@/lib/time";
@@ -47,7 +48,7 @@ export function UnrealizedPnl({ trade }: { trade: Pick<TradeRow, "id" | "instrum
       className="tabular-nums"
     >
       <span className={colorOf(unrealized_pnl)}>
-        {formatMoney(unrealized_pnl, { signed: true })}
+        <Private>{formatMoney(unrealized_pnl, { signed: true })}</Private>
       </span>
       <span className="ml-1.5 font-normal text-muted-foreground text-xs">
         {price_time && `${formatClockET(price_time)} ET`}
