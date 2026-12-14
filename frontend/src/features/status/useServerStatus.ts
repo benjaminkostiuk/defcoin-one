@@ -5,7 +5,7 @@ export type ServerState = "checking" | "ok" | "database_down" | "unreachable";
 
 const LABELS: Record<ServerState, string> = {
   checking: "Checking server…",
-  ok: "Server and database OK",
+  ok: "System Operational",
   database_down: "Database unavailable",
   unreachable: "Can't reach the server or database",
 };

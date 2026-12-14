@@ -140,7 +140,7 @@ describe("logged in", () => {
   test("a session that ends mid-use asks to log in again", async () => {
     const backend = fakeBackend(true);
     const { queryClient, router } = renderApp("/connections");
-    await screen.findByText("Server and database OK");
+    await screen.findByText("System Operational");
 
     backend.loggedIn = false;
     await queryClient.refetchQueries();

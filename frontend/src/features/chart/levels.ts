@@ -1,6 +1,8 @@
 // The RR tool's four values: entry, stop loss, take profit and expected RR. Any three give the
 // fourth. These numbers are for drawing only; what is saved goes to the server as a string.
 
+import { MASK } from "@/lib/mask";
+
 export type Direction = "long" | "short";
 export type Handle = "stop" | "target";
 
@@ -148,6 +150,7 @@ export function labelLevel(
   handle: Handle,
   size: number,
   decimals: number,
+  masked = false,
 ): LevelLabel {
   const price = levels[handle];
   const gap = price - levels.entry;
@@ -156,7 +159,8 @@ export function labelLevel(
   return {
     price: price.toFixed(decimals),
     distance: `${percent >= 0 ? "+" : "−"}${Math.abs(percent).toFixed(2)}%`,
-    amount: `${handle === "stop" ? "−" : "+"}$${money.toFixed(2)}`,
+    // The distance is a share of the price; the amount would give the size away.
+    amount: masked ? MASK : `${handle === "stop" ? "−" : "+"}$${money.toFixed(2)}`,
   };
 }
 

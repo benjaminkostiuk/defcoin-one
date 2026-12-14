@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import type { TradeSummary } from "@/client/types.gen";
+import { Private } from "@/components/Private";
 import { OUTCOMES } from "@/features/trades/tags";
 import { formatMoney, formatPercent, formatR } from "@/lib/money";
 
@@ -14,7 +16,7 @@ function Total({
   note,
 }: {
   label: string;
-  value: string;
+  value: ReactNode;
   className?: string;
   note?: string;
 }) {
@@ -35,7 +37,7 @@ export function Totals({ summary }: { summary: TradeSummary }) {
       <Total label="Trades" value={String(count)} />
       <Total
         label="Net PnL"
-        value={net_pnl === null ? "—" : formatMoney(net_pnl, { signed: true })}
+        value={net_pnl === null ? "—" : <Private>{formatMoney(net_pnl, { signed: true })}</Private>}
         className={signColor(net_pnl)}
       />
       <Total

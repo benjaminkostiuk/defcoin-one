@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useContext } from "react";
 import type { ExportTradesData, TradeRow } from "@/client/types.gen";
+import { Private } from "@/components/Private";
 import { Badge } from "@/components/ui/badge";
 import type { NumberField } from "@/features/journal/fields";
 import { AssetIcon } from "@/features/trades/AssetIcon";
@@ -97,7 +98,7 @@ function Result({
 }: {
   trade: TradeRow;
   name: "net_pnl" | "r_multiple" | "pnl_pct" | "return_on_margin_pct" | "return_on_equity_pct";
-  format: (value: string) => string;
+  format: (value: string) => ReactNode;
 }) {
   const value = trade[name];
   if (value === null) return DASH;
@@ -120,8 +121,10 @@ function Text({ value }: { value: string | null }) {
   );
 }
 
-const money = (value: string | null) => orDash(value, formatMoney);
-const signedMoney = (value: string) => formatMoney(value, { signed: true });
+// Amounts of money, which masking hides.
+const money = (value: string | null) =>
+  value === null ? DASH : <Private>{formatMoney(value)}</Private>;
+const signedMoney = (value: string) => <Private>{formatMoney(value, { signed: true })}</Private>;
 
 // In their default order. The first column stays put and can't be hidden.
 export const COLUMNS: TradeColumn[] = [
@@ -205,7 +208,12 @@ export const COLUMNS: TradeColumn[] = [
     cell: ({ duration_seconds }) =>
       duration_seconds === null ? DASH : formatDuration(duration_seconds),
   },
-  { id: "size", label: "Size", numeric: true, cell: ({ size }) => formatDecimal(size) },
+  {
+    id: "size",
+    label: "Size",
+    numeric: true,
+    cell: ({ size }) => <Private>{formatDecimal(size)}</Private>,
+  },
   {
     id: "open_price",
     label: "Entry",
@@ -256,7 +264,7 @@ export const COLUMNS: TradeColumn[] = [
     label: "Gross PnL",
     only: "past",
     numeric: true,
-    cell: ({ gross_pnl }) => orDash(gross_pnl, signedMoney),
+    cell: ({ gross_pnl }) => (gross_pnl === null ? DASH : signedMoney(gross_pnl)),
   },
   { id: "fees", label: "Fees", numeric: true, cell: ({ fees }) => money(fees) },
   { id: "funding", label: "Funding", numeric: true, cell: ({ funding }) => money(funding) },

@@ -135,7 +135,7 @@ pnpm build
 - Exchange adapters are pure (parse/fetch only); shared code does all DB writes. A new exchange must not change trade tables or screens.
 - The frontend calls the API only through the generated client, on relative `/api/v1` paths. No hand-written API types.
 - API changes are additive (frontend and backend deploy separately).
-- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store. Display choices (table columns, date format) and unsent journal edits are kept in `localStorage`.
+- Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store. Display choices (table columns, date format, masking) and unsent journal edits are kept in `localStorage`.
 - Server handles sort, filter, paging and totals.
 - Chart library code stays in `features/chart/` behind our `TradeChart` interface.
 - All journal edits (drawer, table and chart) go through one save queue (`features/journal/saveQueue.ts`), with `version` checks (409 on stale).

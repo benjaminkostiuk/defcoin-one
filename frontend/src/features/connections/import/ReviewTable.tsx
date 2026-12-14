@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Private } from "@/components/Private";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -147,11 +148,13 @@ export function ReviewTable({
                       </span>
                     </TableCell>
                     <TableCell>{SIDES[fill.side]}</TableCell>
-                    <TableCell className="text-right">{formatDecimal(fill.quantity)}</TableCell>
+                    <TableCell className="text-right">
+                      <Private>{formatDecimal(fill.quantity)}</Private>
+                    </TableCell>
                     <TableCell className="text-right">{formatDecimal(fill.price)}</TableCell>
                     {hasFee && (
                       <TableCell className="text-right">
-                        {fill.fee === null ? "—" : formatDecimal(fill.fee)}
+                        {fill.fee === null ? "—" : <Private>{formatDecimal(fill.fee)}</Private>}
                       </TableCell>
                     )}
                     <TableCell>{KINDS[fill.kind]}</TableCell>

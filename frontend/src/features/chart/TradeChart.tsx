@@ -14,6 +14,7 @@ import {
 } from "lightweight-charts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TradeDetail } from "@/client/types.gen";
+import { Private } from "@/components/Private";
 import {
   CANDLE_DOWN,
   CANDLE_OUTLINE,
@@ -38,6 +39,7 @@ import type { Drag, RrLevels } from "@/features/chart/levels";
 import { attachCursorTools, MeasurePrimitive } from "@/features/chart/measureTool";
 import { attachRrDrag, RrPrimitive } from "@/features/chart/rrTool";
 import type { Direction } from "@/features/chart/useTradeCandles";
+import { useMasked } from "@/lib/mask";
 import { formatDecimal, formatPrice } from "@/lib/money";
 import { formatChartTimeET, formatDateTimeET, formatTickET, type TickKind } from "@/lib/time";
 
@@ -101,6 +103,7 @@ export function TradeChart(props: TradeChartProps) {
     priceDecimals,
     frameKey,
   } = props;
+  const masked = useMasked();
   const container = useRef<HTMLDivElement>(null);
   const handles = useRef<Handles | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
@@ -273,7 +276,7 @@ export function TradeChart(props: TradeChartProps) {
     const first = times[0];
     const last = times.at(-1);
     if (first === undefined || last === undefined) {
-      return h.tool.setState({ levels: null, span: null, size, decimals: priceDecimals });
+      return h.tool.setState({ levels: null, span: null, size, decimals: priceDecimals, masked });
     }
     const seconds = INTERVAL_SECONDS[interval];
     const from = candleFor(openedAt, times, seconds) ?? first;
@@ -283,8 +286,9 @@ export function TradeChart(props: TradeChartProps) {
       span: { from, to: Math.max(from, to) },
       size,
       decimals: priceDecimals,
+      masked,
     });
-  }, [levels, times, interval, openedAt, closedAt, size, priceDecimals]);
+  }, [levels, times, interval, openedAt, closedAt, size, priceDecimals, masked]);
 
   return (
     <div className="relative h-full w-full">
@@ -305,7 +309,9 @@ function FillTip({ tip, decimals }: { tip: Tip; decimals: number }) {
         group.fills.map((fill) => (
           <p key={fill.id} className="flex gap-2 whitespace-nowrap tabular-nums">
             <span className="font-medium">{fill.side === "buy" ? "Buy" : "Sell"}</span>
-            <span>{formatDecimal(fill.quantity)}</span>
+            <span>
+              <Private>{formatDecimal(fill.quantity)}</Private>
+            </span>
             <span>@ {formatPrice(fill.price, decimals)}</span>
             <span className="text-muted-foreground">{formatDateTimeET(fill.executed_at)} ET</span>
           </p>

@@ -48,7 +48,7 @@ export function LoginPage() {
     <main className="flex min-h-svh items-center justify-center bg-muted p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <h1 className="font-heading font-semibold text-xl">DefCoin One</h1>
+          <h1 className="font-heading font-semibold text-xl">Defcoin One</h1>
           <CardDescription>Enter your password to continue.</CardDescription>
         </CardHeader>
         <CardContent>

@@ -61,6 +61,9 @@ export const NUMBER_FIELDS: Record<NumberField, Rule> = {
   return_on_equity_pct: result(formatPercent),
 };
 
+/** A field holding money, which masking hides and so can't be edited. */
+export const isMoney = (field: Field) => field === "net_pnl";
+
 /** What typing `text` over `shown` should save, if anything. */
 export function numberChange(
   field: NumberField,

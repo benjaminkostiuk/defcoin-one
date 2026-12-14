@@ -163,6 +163,15 @@ test.each([
   expect(levels && labelLevel(levels, handle, 10, 2)).toEqual({ price, distance, amount });
 });
 
+test("a masked label keeps the price and the distance, not the amount", () => {
+  const levels = resolveLevels(long(95, 110, null));
+  expect(levels && labelLevel(levels, "target", 10, 2, true)).toEqual({
+    price: "110.00",
+    distance: "+10.00%",
+    amount: "****",
+  });
+});
+
 test.each([
   ["far apart stay put", [100, 200, 300], 20, [100, 200, 300]],
   ["close ones are pushed down", [100, 105, 110], 20, [100, 120, 140]],
