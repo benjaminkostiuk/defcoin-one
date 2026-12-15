@@ -296,6 +296,33 @@ describe("filters", () => {
     );
   });
 
+  test.each([
+    ["This week", "2026-04-26", "2026-05-02"],
+    ["This month", "2026-05-01", "2026-05-31"],
+    ["7d", "2026-04-25", "2026-05-01"],
+    ["30d", "2026-04-02", "2026-05-01"],
+    ["90d", "2026-02-01", "2026-05-01"],
+  ])("%s picks those days in ET and shows their month", async (label, from_date, to_date) => {
+    // Already Saturday, May 2 in UTC, still Friday, May 1 in New York.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-05-02T02:00:00Z") });
+    try {
+      const asked = fakeTrades();
+      renderApp("/trades?from_date=2026-01-05&to_date=2026-01-06&page=2");
+      await table("Past trades");
+      const filters = screen.getByRole("group", { name: "Filter past trades" });
+      fireEvent.click(within(filters).getByRole("button", { name: /2026-01-05/ }));
+
+      fireEvent.click(await screen.findByRole("button", { name: label }));
+
+      await waitFor(() =>
+        expect(lastQuery(asked.past)).toMatchObject({ from_date, to_date, page: "1" }),
+      );
+      expect(screen.getByRole("button", { name: /May 1st, 2026/ })).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("matching nothing offers to clear them", async () => {
     fakeTrades({ past: [] });
 

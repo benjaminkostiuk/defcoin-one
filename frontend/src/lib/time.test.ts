@@ -9,8 +9,39 @@ import {
   formatDuration,
   formatTickET,
   formatTradeTimeET,
+  lastDays,
+  monthOf,
   todayET,
+  weekOf,
 } from "@/lib/time";
+
+test.each([
+  ["a Sunday", "2026-12-13", "2026-12-13", "2026-12-19"],
+  ["a Saturday", "2026-12-19", "2026-12-13", "2026-12-19"],
+  ["across months", "2026-12-01", "2026-11-29", "2026-12-05"],
+  ["across years", "2027-01-01", "2026-12-27", "2027-01-02"],
+  ["the week clocks go forward", "2026-03-10", "2026-03-08", "2026-03-14"],
+])("the week of %s runs Sunday to Saturday", (_case, day, from, to) => {
+  expect(weekOf(day)).toEqual({ from, to });
+});
+
+test.each([
+  [7, "2026-12-14", "2026-12-08"],
+  [30, "2026-12-14", "2026-11-15"],
+  [90, "2026-12-14", "2026-09-16"],
+  [7, "2027-01-03", "2026-12-28"],
+  [7, "2026-03-10", "2026-03-04"],
+])("the last %i days up to %s include that day", (count, to, from) => {
+  expect(lastDays(to, count)).toEqual({ from, to });
+});
+
+test.each([
+  ["31 days", "2026-12-14", "2026-12-01", "2026-12-31"],
+  ["February", "2026-02-28", "2026-02-01", "2026-02-28"],
+  ["a leap February", "2028-02-01", "2028-02-01", "2028-02-29"],
+])("the month of a day: %s", (_case, day, from, to) => {
+  expect(monthOf(day)).toEqual({ from, to });
+});
 
 test.each([
   ["winter", "2026-01-05T15:10:00.250000Z", "2026-01-05 10:10:00"],

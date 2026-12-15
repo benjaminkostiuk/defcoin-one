@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
   listConnectionsOptions,
   listInstrumentsOptions,
@@ -25,7 +25,16 @@ import {
   type TradesSearch,
 } from "@/features/trades/search";
 import { MarketTag, OUTCOMES } from "@/features/trades/tags";
-import { type DateStyle, dateToDay, dayToDate, formatDay, todayET } from "@/lib/time";
+import {
+  type DateStyle,
+  dateToDay,
+  dayToDate,
+  formatDay,
+  lastDays,
+  monthOf,
+  todayET,
+  weekOf,
+} from "@/lib/time";
 
 type Option = { value: string; label: ReactNode };
 
@@ -80,55 +89,92 @@ function dateLabel(from: string | undefined, to: string | undefined, style: Date
   return "Any date";
 }
 
-/** A range of ET days, both included (L-5, N-1). */
-function DateRange({
-  from,
-  to,
-  style,
-  onChange,
-}: {
+// One row of buttons each. Every range is worked out from today in ET.
+const QUICK_RANGES = [
+  [
+    { label: "This week", rangeOf: weekOf },
+    { label: "This month", rangeOf: monthOf },
+  ],
+  [7, 30, 90].map((count) => ({
+    label: `${count}d`,
+    rangeOf: (day: string) => lastDays(day, count),
+  })),
+];
+
+type Dates = {
   from: string | undefined;
   to: string | undefined;
-  style: DateStyle;
   onChange: (change: Pick<TradesSearch, "from_date" | "to_date">) => void;
-}) {
+};
+
+/** What the date button opens. It is drawn anew each time, so it starts at the chosen days. */
+function DatePanel({ from, to, onChange }: Dates) {
   const today = dayToDate(todayET());
   const selected =
     from || to
       ? { from: from ? dayToDate(from) : undefined, to: to ? dayToDate(to) : undefined }
       : undefined;
+  const [month, setMonth] = useState(selected?.from ?? selected?.to ?? today);
+  return (
+    <>
+      <Calendar
+        mode="range"
+        // A click on a finished range starts the next one.
+        resetOnSelect
+        today={today}
+        month={month}
+        onMonthChange={setMonth}
+        selected={selected}
+        onSelect={(range) =>
+          onChange({
+            from_date: range?.from && dateToDay(range.from),
+            to_date: range?.to && dateToDay(range.to),
+          })
+        }
+      />
+      {QUICK_RANGES.map((row) => (
+        <div key={row[0]?.label} className="grid auto-cols-fr grid-flow-col gap-2">
+          {row.map(({ label, rangeOf }) => (
+            <Button
+              key={label}
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const range = rangeOf(todayET());
+                onChange({ from_date: range.from, to_date: range.to });
+                setMonth(today);
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-muted-foreground text-xs">Days are in ET.</p>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={!selected}
+          onClick={() => onChange({ from_date: undefined, to_date: undefined })}
+        >
+          Clear dates
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** A range of ET days, both included (L-5, N-1). */
+function DateRange({ style, ...dates }: Dates & { style: DateStyle }) {
   return (
     <Popover>
       <PopoverTrigger render={<Button variant="outline" size="sm" />}>
         <CalendarDays aria-hidden />
-        {dateLabel(from, to, style)}
+        {dateLabel(dates.from, dates.to, style)}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto">
-        <Calendar
-          mode="range"
-          // A click on a finished range starts the next one.
-          resetOnSelect
-          today={today}
-          defaultMonth={selected?.from ?? selected?.to ?? today}
-          selected={selected}
-          onSelect={(range) =>
-            onChange({
-              from_date: range?.from && dateToDay(range.from),
-              to_date: range?.to && dateToDay(range.to),
-            })
-          }
-        />
-        <div className="flex items-center justify-between gap-4">
-          <p className="text-muted-foreground text-xs">Days are in ET.</p>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!selected}
-            onClick={() => onChange({ from_date: undefined, to_date: undefined })}
-          >
-            Clear dates
-          </Button>
-        </div>
+        <DatePanel {...dates} />
       </PopoverContent>
     </Popover>
   );

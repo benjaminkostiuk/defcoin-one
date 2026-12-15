@@ -70,6 +70,29 @@ export function dateToDay(date: Date): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+/** The Sunday to Saturday around a calendar day. */
+export function weekOf(day: string): { from: string; to: string } {
+  const date = dayToDate(day);
+  const sunday = date.getDate() - date.getDay();
+  const nth = (n: number) => dateToDay(new Date(date.getFullYear(), date.getMonth(), n));
+  return { from: nth(sunday), to: nth(sunday + 6) };
+}
+
+/** The first to the last day of a calendar day's month. */
+export function monthOf(day: string): { from: string; to: string } {
+  const date = dayToDate(day);
+  const [year, month] = [date.getFullYear(), date.getMonth()];
+  // Day 0 of the next month is the last day of this one.
+  return { from: dateToDay(new Date(year, month, 1)), to: dateToDay(new Date(year, month + 1, 0)) };
+}
+
+/** The given number of days that end on a calendar day, that day included. */
+export function lastDays(day: string, count: number): { from: string; to: string } {
+  const date = dayToDate(day);
+  date.setDate(date.getDate() - count + 1);
+  return { from: dateToDay(date), to: day };
+}
+
 const CALENDAR_DAY = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   weekday: "short",
