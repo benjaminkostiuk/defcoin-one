@@ -185,3 +185,6 @@ pyrightconfig.json
 
 # Planning notes. Never commit them.
 planning/
+
+# Claude stuff
+.claude/settings.local.json
