@@ -137,7 +137,7 @@ The chart and the journal form show the same values and save through the same pa
 - **Off by default.** An "RR tool" toggle above the chart draws it; it is off again each time a trade opens, and not remembered. While off, nothing is drawn or draggable and the price axis ignores SL and TP.
 - Round dragged prices to the instrument's precision and send them as strings.
 - Horizontally, the zones span from the open time to the close time (or the latest candle).
-- Drawings are not saved in v1, so label the drawing toolbar "not saved".
+- Drawings are not saved yet, so label the drawing toolbar "not saved".
 
 ## Calendar
 
@@ -218,7 +218,7 @@ Built in F4, as a wide drawer over the list (`features/journal/`). Back, Escape,
 - Each overridable field shows its source (Manual, Exchange, Est., Auto) and a reset button. Leaving a value as it was saves nothing, so a calculated value never becomes an override by accident; emptying your own value resets it.
 - Open price, close price and size are read-only. Net PnL, %, returns, R and Outcome can be overridden only on closed trades.
 - A trade flagged `merged_journals` has a "Mark reviewed" button, which sends `merged_journals_reviewed: true`.
-- v1 lists fills. The order list and the cancelled SL/TP toggle (T-1) arrive with API sync.
+- The list shows fills. The order list and the cancelled SL/TP toggle (T-1) arrive with API sync.
 - Strategy suggests earlier entries and accepts new ones. As you type, the text goes to `GET /strategies?search=` (debounced) and its results show in the order returned.
 
 ### Autosave (L-7)
@@ -354,19 +354,19 @@ frontend/
 
 ## Implementation plan
 
-F1 to F2 can start now with mocks. Later phases need the matching backend phase.
+F0 to F6 and F8 are built and shipped as v1. F7 (polish) is still open. Update the Status column when a phase changes.
 
-|Phase|Delivers|Done when|Needs backend|
-|---|---|---|---|
-|F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel|Phase 0|
-|F1. Exchanges and connections|Connections page: list, add (form built from `GET /exchanges`), rename, delete with optional erase|Add, rename and delete work from the browser|1, 2 (erase)|
-|F2. CSV import|CSV parse, row selection and import|Your sample imports from the browser|2|
-|F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|
-|F4. Details and journal|Drawer, table editing, overrides, autosave, notes, images, export|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
-|F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|
-|F6. Calendar|Months, $ and R, hover summary, period totals and trades|Totals match the list view, including daylight saving days|4|
-|F8. Portfolio|`/portfolio` line chart of cumulative net PnL, range buttons, masking; made the default page|Ranges match the trade list's totals; `/` and login land on it|`GET /portfolio/pnl`|
-|F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
+|Phase|Delivers|Done when|Needs backend|Status|
+|---|---|---|---|---|
+|F0. Foundations|Vite, shadcn, Biome, CI, rewrite, generated client, login, shell|Login works on Vercel|Phase 0|Done|
+|F1. Exchanges and connections|Connections page: list, add (form built from `GET /exchanges`), rename, delete with optional erase|Add, rename and delete work from the browser|1, 2 (erase)|Done|
+|F2. CSV import|CSV parse, row selection and import|Your sample imports from the browser|2|Done|
+|F3. Trade list|Tables, filters, sort, paging, totals|5,000 trades load within 2 seconds (R-4)|4|Done|
+|F4. Details and journal|Drawer, table editing, overrides, autosave, notes, images, export|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|Done|
+|F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|Done|
+|F6. Calendar|Months, $ and R, hover summary, period totals and trades|Totals match the list view, including daylight saving days|4|Done|
+|F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|Open|
+|F8. Portfolio|`/portfolio` line chart of cumulative net PnL, range buttons, masking; made the default page|Ranges match the trade list's totals; `/` and login land on it|`GET /portfolio/pnl`|Done|
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
 

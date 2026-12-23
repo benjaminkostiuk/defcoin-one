@@ -1,17 +1,17 @@
 ## Overview
 
-Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covers Variational CSV import; Variational, Hyperliquid and Kraken API sync plug in later as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01. With no cost records, fees and funding are zero and net PnL is never marked provisional. It also keeps no raw exchange records, a departure from I-7.
+Build one FastAPI service that turns exchange records into a common **fill** and **cash event** format, then rebuilds trades from them. v1 covered Variational CSV import and has shipped; Variational, Hyperliquid and Kraken API sync plug in next as adapters. This plan implements the project's _User Requirements_ document and focuses on the backend. The initial build departs from it in two agreed ways, because cash events are not imported. It sets aside I-8's transfers upload, and net PnL need not reconcile with Variational's realized PnL and funding within $0.01. With no cost records, fees and funding are zero and net PnL is never marked provisional. It also keeps no raw exchange records, a departure from I-7.
 
 
 | Decision            | Choice                                                                                                     |
 | ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Atomic trade record | Fills, with cash events added later for API exchanges; Variational v1 uses fills only                      |
+| Atomic trade record | Fills, with cash events added later for API exchanges; CSV import uses fills only                      |
 | Trades              | Derived from fills and rebuildable; your journal fields are stored separately                              |
 | Provenance          | Each fill records its connection, method and import run; no raw records or uploaded files are kept         |
 | Credentials         | AES-256-GCM in Postgres, key held only in the backend environment, never returned by the API               |
 | Browser to API      | Same origin through a Vercel rewrite, with an HttpOnly session cookie                                      |
 | Background work     | Runs inside the single backend container; no queue or second service                                       |
-| Database access     | Public TLS endpoint with verified TLS, a long random password and a least-privilege role; no IP rule in v1 |
+| Database access     | Public TLS endpoint with verified TLS, a long random password and a least-privilege role; no IP rule for now |
 
 ## Architecture
 
@@ -57,7 +57,7 @@ A connection is one account on one exchange, and each exchange is a code adapter
 
 |               | Variational                            | Hyperliquid              | Kraken Spot                              |
 | ------------- | -------------------------------------- | ------------------------ | ---------------------------------------- |
-| v1 method     | Trades CSV only                        | Later, API               | Later, API                               |
+| Current method | Trades CSV only                        | Later, API               | Later, API                               |
 | Secret fields | None for CSV. API: Ed25519 signing key | None                     | API secret                               |
 | Other fields  | API key (public)                       | Wallet address           | API key (public)                         |
 | Fill ID       | CSV `id`, API `trade_id`               | `tid`                    | `txid`                                   |
@@ -134,7 +134,7 @@ The flat-to-flat rule turns the 18 fills into 6 closed short trades with no open
 - **Fees and funding.** `fees` (positive = paid) is the fee shares on a trade's fills plus its `fee` cash events. `funding` (negative = paid) is its `funding` events. Open trades show the totals so far. No records means zero. An adapter reports each fee on the fill or as an event, never both. `realized_pnl` events are not used, since gross PnL comes from fills.
 - **Assigning cash events.** A fee or funding event goes to the trade open on that instrument at that time, both ends included; at a flip, to the closing trade. An event with no such trade, no instrument or an asset other than the settle asset is left unassigned.
 - **Review flags.** `incomplete_history` when a liquidation or settlement fill opens or adds to a position. A CSV reports no position size, so other history that starts mid-position cannot be detected.
-- **PnL.** For a closed trade, gross PnL is total sell value minus total buy value, and net PnL is gross + funding − fees. v1 imports no costs for Variational, so net PnL can differ from its balance by any real funding or fees; you can override net PnL on a trade.
+- **PnL.** For a closed trade, gross PnL is total sell value minus total buy value, and net PnL is gross + funding − fees. CSV import brings in no costs for Variational, so net PnL can differ from its balance by any real funding or fees; you can override net PnL on a trade.
 
 ### When trades are rebuilt
 
@@ -150,7 +150,7 @@ CSV parse, an all-duplicate import, connection edits and journal edits rebuild n
 
 ## Database schema
 
-Fifteen tables cover v1 and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 18 fills.
+Fifteen tables cover CSV and API fills. Each phase adds the ones it needs as a script in `backend/migrations/` (`schema_migrations` records which have run). The DDL below loads cleanly in Postgres 16, and loading your sample twice leaves exactly 18 fills.
 
 | Group       | Table                               | Purpose                                            |
 | ----------- | ----------------------------------- | -------------------------------------------------- |
@@ -617,25 +617,23 @@ def seal(secrets: dict, conn_id: str, exchange: str) -> Sealed:
 | Images              | Private bucket; R2 token limited to that bucket; check file type by content, reject SVG; 8 MB limit       |
 | Notes               | Sanitize rendered Markdown                                                                                |
 
-**Limit of this design:** anyone who controls the running backend can decrypt the keys. Read-only exchange keys are what keep that from moving funds. Accepted for v1: the database stays publicly addressable. To close that later, add the [dedicated egress IP](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md) and an [IP restriction](https://planetscale.com/docs/postgres/connecting/ip-restrictions.md).
+**Limit of this design:** anyone who controls the running backend can decrypt the keys. Read-only exchange keys are what keep that from moving funds. Accepted for now: the database stays publicly addressable. To close that later, add the [dedicated egress IP](https://docs.digitalocean.com/products/app-platform/details/pricing/index.html.md) and an [IP restriction](https://planetscale.com/docs/postgres/connecting/ip-restrictions.md).
 
 ## Implementation plan
 
-Build in nine phases, each deployable and each ending in a check you can run. Phases 0 to 6 deliver CSV-based v1; 7 and 8 add API sync.
+Build in nine phases, each deployable and each ending in a check you can run. Phases 0 to 5 are built and shipped as v1 (CSV based). Phase 6 (hardening) is still open; 7 and 8 add API sync. The Portfolio page was added after Phase 5 with `GET /portfolio/pnl`. Update the Status column when a phase changes.
 
-| Phase              | Delivers                                                                       | Done when                                                            |
-| ------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first SQL scripts, login      | A push to main deploys; login works through Vercel                   |
-| 1. Connections     | Exchange registry, connection CRUD                                             | Create, rename and delete work; submitted secrets are never echoed   |
-| 2. CSV import      | Variational CSV parser, row selection, import, import log, sync stubs          | A second import adds 0; a selected subset imports alone              |
-| 3. Trade engine    | Builder, flips, fees and funding, estimates, rebuild; fill, cash event and instrument reads | Your export gives 6 closed trades; net PnL totals +$10.19304751 |
-| 4. Trade API       | Journal table, list, summary, details, R and outcome, images, calendar, CSV export | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) |
-| 5. Web app         | Connections, import, list, calendar, details, chart and its candles endpoint   | You can replace manual entry for a week of trades                    |
-| 6. Hardening       | Daily backups, restore drill, stale-data banner                                | A restore into a new database branch passes checks                   |
-| 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, cash event import  | No duplicates against CSV history                                    |
-| 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           |
-
-Phase 0's backend login is built; the phase stays open until the web login page ships.
+| Phase              | Delivers                                                                       | Done when                                                            | Status |
+| ------------------ | ------------------------------------------------------------------------------ | -------------------------------------------------------------------- | --- |
+| 0. Foundations     | Repo, uv, Docker, CI, App Platform, PlanetScale, first SQL scripts, login      | A push to main deploys; login works through Vercel                   | Done |
+| 1. Connections     | Exchange registry, connection CRUD                                             | Create, rename and delete work; submitted secrets are never echoed   | Done |
+| 2. CSV import      | Variational CSV parser, row selection, import, import log, sync stubs          | A second import adds 0; a selected subset imports alone              | Done |
+| 3. Trade engine    | Builder, flips, fees and funding, estimates, rebuild; fill, cash event and instrument reads | Your export gives 6 closed trades; net PnL totals +$10.19304751 | Done |
+| 4. Trade API       | Journal table, list, summary, details, R and outcome, images, calendar, CSV export | Journal survives a rebuild; 5,000 trades load within 2 seconds (R-4) | Done |
+| 5. Web app         | Connections, import, list, calendar, details, chart and its candles endpoint   | You can replace manual entry for a week of trades                    | Done |
+| 6. Hardening       | Daily backups, restore drill, stale-data banner                                | A restore into a new database branch passes checks                   | Open, not started |
+| 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, cash event import  | No duplicates against CSV history                                    | Open, blocked on Variational API access |
+| 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           | Open |
 
 Phase 3's totals come from your 18-fill export, which is not committed.
 

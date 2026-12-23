@@ -1,8 +1,8 @@
 ## Scope
 
-v1 is a private, single-user trade journal that builds trades from exchange data and shows them as a list, a calendar and a portfolio curve.
+v1 has shipped. It is a private, single-user trade journal that builds trades from exchange data and shows them as a list, a calendar and a portfolio curve.
 
-**In scope**
+**In scope (v1)**
 
 - One user, one exchange: Variational (crypto and TradFi markets)
 - Read-only data collection: CSV import first, then automatic and manual API sync
@@ -11,7 +11,7 @@ v1 is a private, single-user trade journal that builds trades from exchange data
 - Journal fields, pasted images and a chart for each trade
 - Connection management
 
-**Out of scope for v1**
+**Not built after v1** (each item needs your confirmation before work starts)
 
 - Placing, changing or cancelling orders
 - Other exchanges, multiple users, password reset flows
@@ -30,7 +30,7 @@ v1 is a private, single-user trade journal that builds trades from exchange data
 |Trade|All fills on one instrument, in one connection, from flat position back to flat|
 |1R|The dollar amount at risk between entry and the initial stop loss|
 
-**v1 is done when**
+**v1 exit criteria** (met, apart from the agreed departures in `CLAUDE.md`)
 
 - Every imported fill belongs to exactly one trade, or is flagged as unmatched.
 - Closed-trade net PnL reconciles with Variational's exported realized PnL and funding within $0.01.
@@ -38,7 +38,7 @@ v1 is a private, single-user trade journal that builds trades from exchange data
 
 ## Connections and data ingestion
 
-v1 starts with CSV import and adds API sync for real trades later, because Variational's [API overview](https://docs.variational.io/api-documentation/overview.md) lists only testnet as available. An [older docs page](https://docs.variational.io/technical-documentation/api) still says no user has trading API access.
+The first release used CSV import, and API sync for real trades comes later, because Variational's [API overview](https://docs.variational.io/api-documentation/overview.md) lists only testnet as available. An [older docs page](https://docs.variational.io/technical-documentation/api) still says no user has trading API access.
 
 ### Connections
 
@@ -183,7 +183,7 @@ The side panel has Portfolio, Trades and Connections, plus sync status and log o
 - **T-2** The chart supports zoom, pan, timeframe changes and basic drawings (trend line, horizontal line, rectangle).
 - **T-3** Mark every buy and sell at its time and price; hovering shows quantity. Open framed around the trade, in ET.
 - **T-4** Show the RR tool when entry and SL or TP are known, including values derived from Expected RR. Dragging it updates SL, TP and RR.
-- **T-5** v1 saves SL and TP from the RR tool, but not other drawings.
+- **T-5** The RR tool saves SL and TP, but other drawings are not saved (saved drawings are under Later versions).
 - **T-6** Get candles from an outside public chart API, using a similar asset if the exact one is unavailable (best effort). Name the source on the chart. Without candles, the rest of the page still works.
 - **T-7** Paste screenshots into Notes and read them inline later with formatting kept. Support headings, lists, bold and links; click an image to enlarge it.
 
@@ -234,6 +234,10 @@ Only you can see or change data, and nothing you typed should be lost.
 - **R-4** With 5,000 trades, the list and calendar load within 2 seconds.
 
 ## Later versions
+
+Still open from the first plan, with their requirements above: API sync (I-1 to I-5, R-1), daily backups and a restore drill (R-2), and the stale-data banner (I-5). See the phase tables in `docs/backend-plan.md` and `docs/frontend-plan.md`.
+
+Ideas beyond that:
 
 - More crypto and TradFi exchanges
 - Performance analytics by strategy, asset and time of day

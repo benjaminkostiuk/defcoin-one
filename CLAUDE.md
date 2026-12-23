@@ -16,9 +16,11 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 ## Scope
 
-**Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, strategy/asset analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
+**Status:** v1 (CSV import, Trades, calendar, chart, journal, Portfolio) has shipped. Still open: backend Phase 6 (backups, restore drill, stale-data banner), Phase 7 (Variational API sync, blocked on Variational) and Phase 8 (more exchanges); frontend F7 (polish) is not done. Phase status tables are in `docs/backend-plan.md` and `docs/frontend-plan.md`; keep them current.
 
-**Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. Unrealized PnL is our own estimate from the public price source (price move on the quantity still open, no fees or funding), not a figure the exchange supplies (L-8). No raw exchange records or uploaded files are kept (the raw record part of I-7).
+**Not built, and not yet approved after v1 (confirm before starting any):** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, strategy/asset analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
+
+**Agreed departures from requirements:** CSV import (all there is until API sync) brings in no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. Unrealized PnL is our own estimate from the public price source (price move on the quantity still open, no fees or funding), not a figure the exchange supplies (L-8). No raw exchange records or uploaded files are kept (the raw record part of I-7).
 
 ## Stack
 
