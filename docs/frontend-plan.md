@@ -370,8 +370,6 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.
 
-**Bundle size:** `pnpm build` warns that the main JavaScript file is over 500 kB: 707 kB after F1, 929 kB after F3, 1,029 kB after F4 and 1,056 kB (335 kB gzipped) after F6. This is acceptable for now. The trade drawer and notes editor are a separate 337 kB (110 kB gzipped) file, loaded when a trade is first opened; the chart is a third file, 187 kB (62 kB gzipped), loaded with the first chart (F5); the main file is 1,059 kB (336 kB gzipped). Don't raise Vite's warning limit to hide it.
-
 ### Tests that matter most
 
 - Save queue: rapid edits, failure and retry, 409, leaving the page.

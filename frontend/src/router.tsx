@@ -3,6 +3,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   type RouterHistory,
   redirect,
@@ -14,7 +15,6 @@ import { HOME } from "@/features/auth/safeRedirect";
 import { loadSession } from "@/features/auth/session";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ImportPage } from "@/features/connections/import/ImportPage";
-import { PortfolioPage } from "@/features/portfolio/PortfolioPage";
 import { portfolioSearch } from "@/features/portfolio/search";
 import { tradesSearch } from "@/features/trades/search";
 import { TradesPage } from "@/features/trades/TradesPage";
@@ -61,7 +61,11 @@ const portfolioRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/portfolio",
   validateSearch: portfolioSearch,
-  component: PortfolioPage,
+  // Loaded on first visit, since the chart library is large.
+  component: lazyRouteComponent(
+    () => import("@/features/portfolio/PortfolioPage"),
+    "PortfolioPage",
+  ),
 });
 
 const tradesRoute = createRoute({
