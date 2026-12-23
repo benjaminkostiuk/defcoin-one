@@ -1,4 +1,4 @@
-export const HOME = "/trades";
+export const HOME = "/portfolio";
 
 /** Where to go after login: `target` if it is a page of this app, else the home page. */
 export function safeRedirect(target: unknown): string {

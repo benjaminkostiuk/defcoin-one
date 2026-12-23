@@ -8,7 +8,7 @@ const BAD_GATEWAY = () => new HttpResponse("<html>Bad gateway</html>", { status:
 const OFFLINE = () => HttpResponse.error();
 
 describe("logged out", () => {
-  test.each(["/", "/trades", "/connections", "/no-such-page"])(
+  test.each(["/", "/portfolio", "/trades", "/connections", "/no-such-page"])(
     "%s asks to log in",
     async (path) => {
       fakeBackend(false);
@@ -20,6 +20,16 @@ describe("logged out", () => {
       expect(screen.queryByRole("navigation")).toBeNull();
     },
   );
+
+  test("logging in from the front page lands on the portfolio", async () => {
+    fakeBackend(false);
+    const { router } = renderApp("/");
+
+    await submitPassword("anything");
+
+    await heading("Portfolio");
+    expect(router.state.location.pathname).toBe("/portfolio");
+  });
 
   test("logging in returns to the page asked for", async () => {
     const backend = fakeBackend(false);
@@ -108,8 +118,9 @@ describe("logged out", () => {
 
 describe("logged in", () => {
   test.each([
-    ["/", "Trades"],
-    ["/login", "Trades"],
+    ["/", "Portfolio"],
+    ["/login", "Portfolio"],
+    ["/trades", "Trades"],
     ["/connections", "Connections"],
     ["/no-such-page", "Not found"],
   ])("%s shows %s", async (path, title) => {

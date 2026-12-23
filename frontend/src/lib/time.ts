@@ -109,6 +109,23 @@ export function formatDay(day: string, style: DateStyle): string {
   return `${weekday}, ${month} ${date} ${year}`;
 }
 
+const AXIS_DAY = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+});
+const AXIS_DAY_YEAR = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** A calendar day short enough for an axis: "Dec 23", or "Dec 23, 2026" with the year. */
+export function formatAxisDay(day: string, { year = false } = {}): string {
+  return (year ? AXIS_DAY_YEAR : AXIS_DAY).format(new Date(`${day}T12:00:00Z`));
+}
+
 const MONTH_YEAR = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
   month: "long",

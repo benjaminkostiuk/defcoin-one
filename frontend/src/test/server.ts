@@ -59,6 +59,25 @@ export function fakeBackend(
         }),
       ),
     ),
+    // No closed trades unless a test says otherwise.
+    http.get(
+      "*/api/v1/portfolio/pnl",
+      signedIn(() =>
+        HttpResponse.json({
+          range: "30d",
+          from_date: "2026-01-01",
+          to_date: "2026-01-02",
+          starting_pnl: "0",
+          ending_pnl: "0",
+          change_pnl: "0",
+          trades: 0,
+          points: [
+            { date: "2026-01-01", net_pnl: "0", cumulative_pnl: "0" },
+            { date: "2026-01-02", net_pnl: "0", cumulative_pnl: "0" },
+          ],
+        }),
+      ),
+    ),
     http.get(
       "*/api/v1/instruments",
       signedIn(() => HttpResponse.json({ items: [] })),
