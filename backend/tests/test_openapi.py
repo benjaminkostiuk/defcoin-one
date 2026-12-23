@@ -34,6 +34,7 @@ def test_operation_ids_are_short_and_unique() -> None:
         "read_connection",
         "read_image",
         "read_instrument_price",
+        "read_portfolio_pnl",
         "read_session",
         "read_status",
         "read_sync_run",

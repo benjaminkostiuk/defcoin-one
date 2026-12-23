@@ -10,6 +10,7 @@ Build a client-only React app that reads and edits data through the FastAPI back
 | Components      | shadcn/ui on Tailwind CSS v4                                                             |
 | Chart           | Lightweight Charts v5.4 (decided in F5); KLineChart v10 as fallback                      |
 | Candle data     | Binance USDⓈ-M futures for crypto perps, Coinbase for spot, fetched through the backend  |
+| Portfolio chart | shadcn's line chart, which is built on Recharts (added for the Portfolio page) |
 | Calendar        | No new library: React DayPicker (already under shadcn's Calendar) with a custom day cell |
 | Server data     | TanStack Query over the generated Hey API client                                         |
 | Tables          | TanStack Table v9 with server-side sort, filter and paging                               |
@@ -172,19 +173,20 @@ Built in F6 (`features/calendar/`). shadcn/ui is enough: its [Calendar is built 
 |Route|Contents|
 |---|---|
 |`/login`|Password form; handles the rate-limit error|
+|`/portfolio`|Cumulative net PnL line chart with 7D, 30D, 6M, YTD, 1Y and 5Y ranges (`?range=`); the default page, and `/` redirects here|
 |`/trades`|List view: open and past tables, filters, totals|
 |`/trades?view=calendar`|Month calendars, period totals; `from_month` and `to_month` choose the months|
 |`/trades?trade=<id>`|The list with one trade's drawer over it: fields, chart, fills, journal|
 |`/connections`|List, add, rename, delete|
 |`/connections/$connectionId/import`|Choose CSV files, review rows, import|
 
-The shell has the side panel (tall Trades and Connections links, then Mask, log out and, at the very bottom, server status) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer. The side panel is white under the ₿ logo and "Defcoin One"; the current page is filled black and a hover is grey. A healthy server reads "System Operational" in green.
+The shell has the side panel (tall Portfolio, Trades and Connections links, then Mask, log out and, at the very bottom, server status) and a banner for stale or failed data (I-5), fed by `GET /status` on a timer. The side panel is white under the ₿ logo and "Defcoin One"; the current page is filled black and a hover is grey. A healthy server reads "System Operational" in green.
 
 ### Masking
 
 For screenshots and showing the app, **Mask** (closed eye) in the side panel turns money amounts and position sizes into `****`; **Unmask** (open eye) brings them back. The choice is kept in `localStorage`.
 
-- **Hidden:** net, gross and unrealized PnL, fees, funding, initial risk, size, fill quantities and fees, the calendar's dollar totals and day circles, the RR tool's dollar amounts and quantities in the import review.
+- **Hidden:** net, gross and unrealized PnL, fees, funding, initial risk, size, fill quantities and fees, the calendar's dollar totals and day circles, the Portfolio chart's dollar axis, total and tooltip, the RR tool's dollar amounts and quantities in the import review.
 - **Shown:** prices, PnL %, return on margin and equity, R, win rate, win and loss counts, outcomes. Green and red stay.
 - Net PnL can't be edited while masked, since its editor would show it.
 - **Not covered:** the CSV export, and your own text and screenshots in the journal.
@@ -306,6 +308,7 @@ Versions are the latest on npm on Nov 28, 2026. Pin them in `pnpm-lock.yaml`, wh
 |Server data|`@tanstack/react-query`|5.108.4|
 |Tables|`@tanstack/react-table`|9.3.1|
 |Calendar|`@daypicker/react` or `react-day-picker`|10.x|
+|Portfolio chart|`recharts` (through shadcn's chart component)|pinned when added|
 |Chart|`lightweight-charts`|5.4.0|
 |Notes editor|`@codemirror/state`, `view`, `commands`, `language`, `lang-markdown`|6.7.6, 6.44.3, 6.11.2, 6.13.1, 6.5.3|
 |Forms|`react-hook-form`, `zod`|7.92.0, 4.6.7|
@@ -330,7 +333,7 @@ frontend/
   src/
     client/        generated, not committed
     routes/
-    features/      auth/ connections/ trades/ calendar/ chart/ journal/
+    features/      auth/ connections/ trades/ calendar/ chart/ journal/ portfolio/
     components/    ui/ (shadcn), shared pieces
     lib/           time, money, query setup
     test/          mocks, fixtures
@@ -362,6 +365,7 @@ F1 to F2 can start now with mocks. Later phases need the matching backend phase.
 |F4. Details and journal|Drawer, table editing, overrides, autosave, notes, images, export|No text lost on reload, offline or conflict tests; an 8 MB upload passes the rewrite|4|
 |F5. Chart|Spike and library decision first, then candles, fills, timeframes, drawings, RR sync|The 9 spike checks pass; a drag updates the journal and survives reload|4, 5 (candles)|
 |F6. Calendar|Months, $ and R, hover summary, period totals and trades|Totals match the list view, including daylight saving days|4|
+|F8. Portfolio|`/portfolio` line chart of cumulative net PnL, range buttons, masking; made the default page|Ranges match the trade list's totals; `/` and login land on it|`GET /portfolio/pnl`|
 |F7. Polish|Empty and error states, keyboard use, theme|You log a week of trades without manual entry|5|
 
 **Not in F2:** the sync log and the stale-data banner (I-5). `GET /sync-runs` is still a stub and the banner needs sync data (backend phase 6), so schedule both with API sync.

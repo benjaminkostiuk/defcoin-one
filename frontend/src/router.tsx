@@ -14,6 +14,8 @@ import { HOME } from "@/features/auth/safeRedirect";
 import { loadSession } from "@/features/auth/session";
 import { ConnectionsPage } from "@/features/connections/ConnectionsPage";
 import { ImportPage } from "@/features/connections/import/ImportPage";
+import { PortfolioPage } from "@/features/portfolio/PortfolioPage";
+import { portfolioSearch } from "@/features/portfolio/search";
 import { tradesSearch } from "@/features/trades/search";
 import { TradesPage } from "@/features/trades/TradesPage";
 
@@ -55,6 +57,13 @@ const indexRoute = createRoute({
   },
 });
 
+const portfolioRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/portfolio",
+  validateSearch: portfolioSearch,
+  component: PortfolioPage,
+});
+
 const tradesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/trades",
@@ -82,7 +91,14 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([indexRoute, tradesRoute, connectionsRoute, importRoute, notFoundRoute]),
+  appRoute.addChildren([
+    indexRoute,
+    portfolioRoute,
+    tradesRoute,
+    connectionsRoute,
+    importRoute,
+    notFoundRoute,
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

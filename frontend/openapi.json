@@ -2951,6 +2951,179 @@
         }
       }
     },
+    "/api/v1/portfolio/pnl": {
+      "get": {
+        "tags": [
+          "portfolio"
+        ],
+        "summary": "Read Portfolio Pnl",
+        "description": "Cumulative net PnL of closed trades, a point for every ET day (P-1 to P-3).",
+        "operationId": "read_portfolio_pnl",
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "7d",
+                "30d",
+                "6m",
+                "ytd",
+                "1y",
+                "5y"
+              ],
+              "type": "string",
+              "default": "30d",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "connection_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Connection Id"
+            }
+          },
+          {
+            "name": "instrument_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Instrument Id"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "long",
+                    "short"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "win",
+                    "loss",
+                    "breakeven"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Strategy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioPnl"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        }
+      }
+    },
     "/api/v1/trades/{trade_id}/images": {
       "post": {
         "tags": [
@@ -5315,6 +5488,91 @@
         ],
         "title": "ParsedItem",
         "description": "One CSV row. Only rows with a `fill` can be imported."
+      },
+      "PortfolioPnl": {
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "7d",
+              "30d",
+              "6m",
+              "ytd",
+              "1y",
+              "5y"
+            ],
+            "title": "Range"
+          },
+          "from_date": {
+            "type": "string",
+            "format": "date",
+            "title": "From Date"
+          },
+          "to_date": {
+            "type": "string",
+            "format": "date",
+            "title": "To Date"
+          },
+          "starting_pnl": {
+            "type": "string",
+            "title": "Starting Pnl"
+          },
+          "ending_pnl": {
+            "type": "string",
+            "title": "Ending Pnl"
+          },
+          "change_pnl": {
+            "type": "string",
+            "title": "Change Pnl"
+          },
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PortfolioPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "range",
+          "from_date",
+          "to_date",
+          "starting_pnl",
+          "ending_pnl",
+          "change_pnl",
+          "trades",
+          "points"
+        ],
+        "title": "PortfolioPnl"
+      },
+      "PortfolioPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "net_pnl": {
+            "type": "string",
+            "title": "Net Pnl"
+          },
+          "cumulative_pnl": {
+            "type": "string",
+            "title": "Cumulative Pnl"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "net_pnl",
+          "cumulative_pnl"
+        ],
+        "title": "PortfolioPoint"
       },
       "PriceResponse": {
         "properties": {

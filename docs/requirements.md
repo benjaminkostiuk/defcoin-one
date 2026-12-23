@@ -1,11 +1,12 @@
 ## Scope
 
-v1 is a private, single-user trade journal that builds trades from exchange data and shows them as a list and a calendar.
+v1 is a private, single-user trade journal that builds trades from exchange data and shows them as a list, a calendar and a portfolio curve.
 
 **In scope**
 
 - One user, one exchange: Variational (crypto and TradFi markets)
 - Read-only data collection: CSV import first, then automatic and manual API sync
+- Portfolio page: cumulative net PnL over time
 - Trades page with list view, calendar view and trade details
 - Journal fields, pasted images and a chart for each trade
 - Connection management
@@ -15,7 +16,7 @@ v1 is a private, single-user trade journal that builds trades from exchange data
 - Placing, changing or cancelling orders
 - Other exchanges, multiple users, password reset flows
 - Hedged positions, options, spot holdings and non-USD accounting
-- Analytics dashboards, alerts and tax reports
+- Analytics dashboards beyond the Portfolio page, alerts and tax reports
 - Creating trades by hand, or merging and splitting them
 - A mobile-specific layout (desktop browser first)
 
@@ -139,7 +140,7 @@ Estimated values count in R totals. If R can't be computed, leave it blank until
 
 ## User interface
 
-The side panel has Trades and Connections, plus sync status and log out. Trades has two modes: List and Calendar.
+The side panel has Portfolio, Trades and Connections, plus sync status and log out. Portfolio is the page you land on. Trades has two modes: List and Calendar.
 
 ### Trade fields
 
@@ -196,6 +197,15 @@ Use an open-source chart library and accept fewer drawing tools. [Lightweight Ch
 - **K-4** Click one day, then another, to see the combined value of that whole period, across months. Include trade count and wins/losses. The period's trades can be listed and opened.
 - **K-5** Show each month's total, and a summary of a day's trades when hovering over it. The calendar takes the list's filters except its dates.
 - **K-6** A partly closed trade counts only once, on its final close date.
+
+### Portfolio view
+
+- **P-1** A line chart of cumulative net PnL over time, one point per ET day, from closed trades only. Net PnL is net of fees and funding, as in the trade list. Open trades and unrealized PnL are not included.
+- **P-2** Range buttons: 7D, 30D, 6M, YTD, 1Y and 5Y; default 30D. Each is a window of calendar days ending today (ET); YTD starts on January 1 (ET).
+- **P-3** The line is the true running total: it starts at the net PnL of every trade closed before the window, not at zero. Days without closed trades carry the total forward.
+- **P-4** Above the chart show the current total and the change over the range, with a word or sign, not color alone. Hovering a day shows its date, that day's PnL and the total.
+- **P-5** Dollar values follow the Mask toggle.
+- **P-6** Portfolio is the default page: opening the site, or logging in with nowhere to return to, lands here.
 
 ## Security, time and reliability
 

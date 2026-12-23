@@ -1,6 +1,6 @@
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeftRight, Eye, EyeOff, LogOut, Plug } from "lucide-react";
+import { ArrowLeftRight, ChartLine, Eye, EyeOff, LogOut, Plug } from "lucide-react";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -31,6 +31,7 @@ import { ServerBanner, ServerStatus } from "@/features/status/ServerStatus";
 import { MaskContext, useMasked, useStoredMask } from "@/lib/mask";
 
 const PAGES = [
+  { to: "/portfolio", label: "Portfolio", Icon: ChartLine },
   { to: "/trades", label: "Trades", Icon: ArrowLeftRight },
   { to: "/connections", label: "Connections", Icon: Plug },
 ] as const;

@@ -8,7 +8,7 @@ DefCoin One is a private, single-user trade journal. It imports exchange data, r
 
 | File | Covers |
 |---|---|
-| `docs/requirements.md` | Behavior and requirement IDs (C-, I-, S-, O-, L-, T-, K-, A-, N-, R-) |
+| `docs/requirements.md` | Behavior and requirement IDs (C-, I-, S-, O-, L-, T-, K-, P-, A-, N-, R-) |
 | `docs/backend-plan.md` | Schema (DDL), API endpoints, security, phases |
 | `docs/frontend-plan.md` | Pages, chart, autosave, library versions, open questions |
 
@@ -16,7 +16,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 
 ## Scope
 
-**Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
+**Out of v1:** order placement or changes, multiple users, password reset, hedged positions, options, spot holdings, non-USD accounting, strategy/asset analytics, alerts, tax reports, manual trade entry/merge/split, mobile layout.
 
 **Agreed departures from requirements:** v1 imports no cash events, so there is no transfers upload (I-8) and no $0.01 reconciliation with Variational. Fees and funding with no records count as zero, and net PnL is never marked provisional. Unrealized PnL is our own estimate from the public price source (price move on the quantity still open, no fees or funding), not a figure the exchange supplies (L-8). No raw exchange records or uploaded files are kept (the raw record part of I-7).
 
@@ -26,7 +26,7 @@ Read the relevant doc before building a feature. If docs conflict with each othe
 |---|---|
 | Backend | Python, FastAPI, Pydantic v2, SQLAlchemy 2, psycopg 3, httpx, boto3, `cryptography`, `argon2-cffi`, uv |
 | Frontend | React 19, TypeScript 6.0, Vite, Tailwind v4, shadcn/ui on **Base UI**, Lucide, pnpm |
-| Frontend libs | TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); CodeMirror 6 (notes, with our own Markdown live preview); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
+| Frontend libs | shadcn charts on Recharts (the Portfolio line chart); TanStack Router (routes in `router.tsx`), Query and Table v9; React DayPicker v10 (under shadcn's Calendar); `@web3icons/core` (coin logos, copied at build); dnd-kit (drag to reorder); CodeMirror 6 (notes, with our own Markdown live preview); React Hook Form + Zod (import `z` from `lib/zod`) + `@hookform/resolvers` |
 | Frontend libs (proposed) | `decimal.js`; `date-fns` + `@date-fns/tz` |
 | Chart | Lightweight Charts v5.4 (arrow markers by time, our own RR primitive); fallback KLineChart v10 |
 | Candles and prices | Public endpoints, no key, proxied by the backend, never stored: Binance USDⓈ-M futures for crypto perps (Coinbase when Binance lacks the market), Coinbase Advanced Trade for spot |
@@ -72,7 +72,7 @@ frontend/
   src/
     client/       generated (never edit or commit)
     routes/
-    features/     auth, connections, trades, calendar, chart, journal
+    features/     auth, connections, trades, calendar, chart, journal, portfolio
     components/   ui/ (shadcn), shared
     lib/          time, money, query setup
     test/
@@ -137,7 +137,7 @@ pnpm build
 - API changes are additive (frontend and backend deploy separately).
 - Server data lives in TanStack Query, filters in the URL, the rest in component state. No global store. Display choices (table columns, date format, masking) and unsent journal edits are kept in `localStorage`.
 - Server handles sort, filter, paging and totals.
-- Chart library code stays in `features/chart/` behind our `TradeChart` interface.
+- Chart library code stays in `features/chart/` behind our `TradeChart` interface. The Portfolio page's line chart is separate: shadcn's chart (Recharts) in `features/portfolio/`.
 - All journal edits (drawer, table and chart) go through one save queue (`features/journal/saveQueue.ts`), with `version` checks (409 on stale).
 
 **Security**
