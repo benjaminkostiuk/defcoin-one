@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import (
     AfterValidator,
@@ -146,7 +146,34 @@ class ExchangeAdapter(Protocol):
     # accepts is stored and returned in plain text.
     config_model: type[BaseModel]
     capabilities: Capabilities
+
+
+@runtime_checkable
+class CsvAdapter(ExchangeAdapter, Protocol):
+    """An exchange whose trades come in as a CSV file."""
+
     # The headers a CSV export must have.
     csv_columns: tuple[str, ...]
 
     def parse_row(self, row: Mapping[str, str]) -> ParsedRow: ...
+
+
+class ConfigRejected(Exception):
+    """The exchange says these settings cannot be used. Maps setting names to messages."""
+
+    def __init__(self, fields: dict[str, str]) -> None:
+        super().__init__("The exchange refused the settings")
+        self.fields = fields
+
+
+class ExchangeUnreachable(Exception):
+    """The exchange did not answer, or answered with something unreadable."""
+
+
+@runtime_checkable
+class ConfigChecker(Protocol):
+    """An adapter that can ask the exchange whether a connection's settings are usable."""
+
+    def check_config(self, config: dict[str, Any]) -> None:
+        """Raises `ConfigRejected` or `ExchangeUnreachable`. Stores and returns nothing."""
+        ...

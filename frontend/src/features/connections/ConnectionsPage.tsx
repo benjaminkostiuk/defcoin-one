@@ -163,6 +163,7 @@ function ConnectionTable({
 function CollectsBy({ exchange }: { exchange: ExchangeResponse | undefined }) {
   if (!exchange) return "—";
   const { csv, api } = exchange.capabilities;
+  if (!csv && !api) return "—";
   return (
     <span className="flex gap-1">
       {csv && <Badge variant="secondary">CSV upload</Badge>}

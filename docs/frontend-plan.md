@@ -249,6 +249,7 @@ CodeMirror 6, with our own live preview in `features/journal/notes/` (decided in
 - **Import page (built in F2):** an Import CSV button on each connection whose exchange supports CSV opens `/connections/$connectionId/import`, with a link back.
 - Build the credential form from `GET /exchanges` field definitions (C-1), so a new exchange needs no screen change (C-5).
 - Secret inputs are cleared after submit and never cached or stored.
+- A setting's help text (`description`) shows under its input. When an exchange has `can_test`, Add stays disabled until `POST /connections/test` passes for the latest settings: the browser first checks the setting's `pattern` and sends nothing that cannot pass, then asks the server. A value shaped like a private key is cleared and never sent. The result shows beside the form: a green check with "Connection Successful", or a red x in a circle with the exchange's message. If the check cannot run, the x line says so and Add stays blocked with a Retry.
 - Offer Test before saving and Replace key (C-3), rename (C-2), and Sync now once API sync is on (I-1).
 - Delete uses an Alert Dialog with an unchecked "also erase trades" box (C-4).
 - Import: drop one or more CSVs and parse each (`POST /connections/{id}/csv/parse`), review the rows, counts and warnings, tick the fills, then send them to `POST /connections/{id}/import` (I-8, I-9). Fills go back exactly as parsed.
@@ -349,7 +350,7 @@ frontend/
 |`PATCH /trades/{id}/journal`|Return the full recalculated trade and new `version`|
 |`GET /trades/{id}`|Include price precision (with a fallback when unknown), value sources, review flags, close reason, and the TP derived from Expected RR|
 |`GET /calendar`|Per day: net PnL, R, trade count, wins, losses, break-evens, count missing R|
-|`GET /exchanges`|Field type, label, secret flag and required flag for each credential|
+|`GET /exchanges`|Field type, label, required flag, description and pattern for each setting, and `can_test`|
 |Images|`GET /images/{id}` must work as an image source with the session cookie|
 
 ## Implementation plan

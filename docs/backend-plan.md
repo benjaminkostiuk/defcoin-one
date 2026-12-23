@@ -57,7 +57,7 @@ A connection is one account on one exchange, and each exchange is a code adapter
 
 |               | Variational                            | Hyperliquid              | Kraken Spot                              |
 | ------------- | -------------------------------------- | ------------------------ | ---------------------------------------- |
-| Current method | Trades CSV only                        | Later, API               | Later, API                               |
+| Current method | Trades CSV only                        | Connection only (built); fills later via API | Later, API                   |
 | Secret fields | None for CSV. API: Ed25519 signing key | None                     | API secret                               |
 | Other fields  | API key (public)                       | Wallet address           | API key (public)                         |
 | Fill ID       | CSV `id`, API `trade_id`               | `tid`                    | `txid`                                   |
@@ -416,13 +416,13 @@ All routes sit under `/api/v1` and require a session cookie or script API key, e
 
 | Method and path                               | Purpose                                                                  |
 | --------------------------------------------- | ------------------------------------------------------------------------ |
-| `GET /exchanges`                              | Supported exchanges, capabilities and credential field definitions (C-1) |
+| `GET /exchanges`                              | Supported exchanges, capabilities, and setting definitions with description and pattern; `can_test` says whether `POST /connections/test` can check it (C-1) |
 | `GET /connections`                            | List with status; no secrets                                             |
 | `POST /connections`                           | Create; credentials optional for CSV use                                 |
 | `GET /connections/{id}`                       | One connection                                                           |
 | `PATCH /connections/{id}`                     | Rename, change config, turn sync on or off                               |
 | `DELETE /connections/{id}?erase_trades=false` | Remove credentials; keep or erase trades (C-4)                           |
-| `POST /connections/test`                      | Test unsaved credentials; stores nothing (C-3)                           |
+| `POST /connections/test`                      | Test unsaved settings; stores nothing (C-3). Built for Hyperliquid: `{exchange, config}`; 422 on a refused address, 503 `exchange_unreachable` when it cannot be checked. Credential testing arrives with the first secret-taking adapter |
 | `PUT /connections/{id}/credentials`           | Test, then replace the key; history stays                                |
 | `DELETE /connections/{id}/credentials`        | Remove the key and stop sync                                             |
 
@@ -569,7 +569,7 @@ Encrypt secrets in the backend with AES-256-GCM before they reach Postgres, and 
 | --------------------- | -------------------- | ----------------------------------- | ------------------------------------------------------------------------ |
 | Variational, CSV only | Nothing              | Nothing                             | No credential row                                                        |
 | Variational, API      | Signing key, API key | Environment (testnet or production) | Create with `read` scope                                                 |
-| Hyperliquid           | Nothing              | Wallet address                      | Never ask for a private key; reject 64-hex input                         |
+| Hyperliquid           | Nothing              | Wallet address (lowercase)          | Built. Never ask for a private key; 64-hex input is refused, never echoed or logged. Mainnet only. The address is checked with `userRole` before create, and one live connection per address (migration 008). Master and sub-accounts are separate connections |
 | Kraken Spot           | API secret, API key  | Nothing                             | Grant only "Query closed orders & trades"; no trade or withdrawal rights |
 
 ### Encryption
@@ -633,7 +633,7 @@ Build in nine phases, each deployable and each ending in a check you can run. Ph
 | 5. Web app         | Connections, import, list, calendar, details, chart and its candles endpoint   | You can replace manual entry for a week of trades                    | Done |
 | 6. Hardening       | Daily backups, restore drill, stale-data banner                                | A restore into a new database branch passes checks                   | Open, not started |
 | 7. Variational API | Signing, fills, orders, positions, scheduler, CSV matching, cash event import  | No duplicates against CSV history                                    | Open, blocked on Variational API access |
-| 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           | Open |
+| 8. More exchanges  | Hyperliquid, then Kraken Spot adapters                                         | No change to trade tables or screens (C-5)                           | Open. Hyperliquid connections can be created; fills, funding and Kraken are not built |
 
 Phase 3's totals come from your 18-fill export, which is not committed.
 

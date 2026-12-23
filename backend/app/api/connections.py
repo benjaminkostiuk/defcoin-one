@@ -14,10 +14,13 @@ from app.api.schemas import (
     ConnectionCreate,
     ConnectionList,
     ConnectionResponse,
+    ConnectionTest,
+    ConnectionTestResult,
     ConnectionUpdate,
 )
 from app.core.errors import ApiError, error_responses
 from app.db.models import (
+    ADDRESS_INDEX,
     NICKNAME_INDEX,
     CashEvent,
     Connection,
@@ -27,7 +30,12 @@ from app.db.models import (
     TradeJournal,
 )
 from app.db.session import database_session
-from app.exchanges.base import ExchangeAdapter
+from app.exchanges.base import (
+    ConfigChecker,
+    ConfigRejected,
+    ExchangeAdapter,
+    ExchangeUnreachable,
+)
 from app.exchanges.registry import ADAPTERS
 
 router = APIRouter(prefix="/connections", tags=["connections"])
@@ -49,21 +57,62 @@ def validated_config(adapter: ExchangeAdapter, config: dict[str, Any]) -> dict[s
         raise ApiError(422, "invalid_request", "The request is not valid", fields=fields) from None
 
 
+def checked_config(adapter: ExchangeAdapter, config: dict[str, Any]) -> dict[str, Any]:
+    """The config to store, once the exchange agrees too when it can say.
+
+    This calls the exchange, so never run it while holding a database transaction.
+    """
+    stored = validated_config(adapter, config)
+    if isinstance(adapter, ConfigChecker):
+        try:
+            adapter.check_config(stored)
+        except ConfigRejected as error:
+            fields = {f"config.{name}": message for name, message in error.fields.items()}
+            raise ApiError(
+                422, "invalid_request", "The request is not valid", fields=fields
+            ) from None
+        except ExchangeUnreachable:
+            raise ApiError(
+                503,
+                "exchange_unreachable",
+                f"Couldn't reach {adapter.name} to check these settings",
+            ) from None
+    return stored
+
+
+# What each unique index reports when a request would break it.
+CONFLICTS = {
+    NICKNAME_INDEX: (
+        "nickname_taken",
+        "Another connection already has this nickname",
+        "nickname",
+        "Already in use",
+    ),
+    ADDRESS_INDEX: (
+        "address_taken",
+        "Another connection already uses this address",
+        "config.address",
+        "Already connected",
+    ),
+}
+
+
 @contextmanager
-def unique_nickname() -> Iterator[None]:
-    """Report a taken nickname. The index decides, so two requests cannot both win."""
+def unique_connection() -> Iterator[None]:
+    """Report a taken nickname or address. The index decides, so two requests cannot both win."""
     try:
         yield
     except IntegrityError as error:
         cause = error.orig
-        if isinstance(cause, UniqueViolation) and cause.diag.constraint_name == NICKNAME_INDEX:
-            raise ApiError(
-                409,
-                "nickname_taken",
-                "Another connection already has this nickname",
-                fields={"nickname": "Already in use"},
-            ) from None
-        raise
+        conflict = (
+            CONFLICTS.get(cause.diag.constraint_name or "")
+            if isinstance(cause, UniqueViolation)
+            else None
+        )
+        if conflict is None:
+            raise
+        code, message, field, reason = conflict
+        raise ApiError(409, code, message, fields={field: reason}) from None
 
 
 def live_connection(db: Session, connection_id: UUID, *, lock: bool = False) -> Connection:
@@ -89,9 +138,8 @@ def list_connections(request: Request) -> ConnectionList:
         return ConnectionList(items=[ConnectionResponse.model_validate(row) for row in connections])
 
 
-@router.post("", status_code=201, responses=error_responses(403, 409, 503))
-def create_connection(body: ConnectionCreate, request: Request) -> ConnectionResponse:
-    adapter = ADAPTERS.get(body.exchange)
+def supported_exchange(key: str) -> ExchangeAdapter:
+    adapter = ADAPTERS.get(key)
     if adapter is None:
         raise ApiError(
             422,
@@ -99,13 +147,29 @@ def create_connection(body: ConnectionCreate, request: Request) -> ConnectionRes
             "This exchange is not supported",
             fields={"exchange": "Not a supported exchange"},
         )
+    return adapter
+
+
+@router.post("/test", responses=error_responses(403, 409, 503))
+def check_connection(body: ConnectionTest) -> ConnectionTestResult:
+    """Check settings with the exchange before they are saved. Stores nothing (C-3)."""
+    adapter = supported_exchange(body.exchange)
+    if not isinstance(adapter, ConfigChecker):
+        raise ApiError(409, "test_not_supported", "This exchange has nothing to check")
+    checked_config(adapter, body.config)
+    return ConnectionTestResult(ok=True)
+
+
+@router.post("", status_code=201, responses=error_responses(403, 409, 503))
+def create_connection(body: ConnectionCreate, request: Request) -> ConnectionResponse:
+    adapter = supported_exchange(body.exchange)
     connection = Connection(
         exchange=adapter.key,
         nickname=body.nickname,
-        config=validated_config(adapter, body.config),
+        config=checked_config(adapter, body.config),
     )
     factory = request.app.state.session_factory
-    with unique_nickname(), database_session(factory) as db, db.begin():
+    with unique_connection(), database_session(factory) as db, db.begin():
         db.add(connection)
         db.flush()
         return ConnectionResponse.model_validate(connection)
@@ -122,15 +186,21 @@ def update_connection(
     connection_id: UUID, body: ConnectionUpdate, request: Request
 ) -> ConnectionResponse:
     factory = request.app.state.session_factory
-    with unique_nickname(), database_session(factory) as db, db.begin():
+    config = None
+    if body.config is not None:
+        # Asked of the exchange first, in a short read, so no row stays locked meanwhile.
+        with database_session(factory) as db:
+            adapter = ADAPTERS[live_connection(db, connection_id).exchange]
+        config = checked_config(adapter, body.config)
+    with unique_connection(), database_session(factory) as db, db.begin():
         connection = live_connection(db, connection_id, lock=True)
         adapter = ADAPTERS[connection.exchange]
         if body.sync_enabled and not adapter.capabilities.api:
             raise ApiError(409, "sync_not_supported", "This exchange cannot be synced yet")
         if body.nickname is not None:
             connection.nickname = body.nickname
-        if body.config is not None:
-            connection.config = validated_config(adapter, body.config)
+        if config is not None:
+            connection.config = config
         if body.sync_enabled is not None:
             connection.sync_enabled = body.sync_enabled
         db.flush()

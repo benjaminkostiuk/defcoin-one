@@ -494,6 +494,96 @@
         ]
       }
     },
+    "/api/v1/connections/test": {
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Check Connection",
+        "description": "Check settings with the exchange before they are saved. Stores nothing (C-3).",
+        "operationId": "check_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionTest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionTestResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          },
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/connections/{connection_id}": {
       "get": {
         "tags": [
@@ -4223,6 +4313,28 @@
               }
             ],
             "title": "Default"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern"
           }
         },
         "type": "object",
@@ -4231,7 +4343,9 @@
           "label",
           "type",
           "required",
-          "default"
+          "default",
+          "description",
+          "pattern"
         ],
         "title": "ConfigField",
         "description": "One setting of an exchange, enough to build its form input."
@@ -4332,6 +4446,38 @@
           "created_at"
         ],
         "title": "ConnectionResponse"
+      },
+      "ConnectionTest": {
+        "properties": {
+          "exchange": {
+            "type": "string",
+            "title": "Exchange"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "exchange"
+        ],
+        "title": "ConnectionTest"
+      },
+      "ConnectionTestResult": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "title": "ConnectionTestResult"
       },
       "ConnectionUpdate": {
         "properties": {
@@ -4465,6 +4611,10 @@
             },
             "type": "array",
             "title": "Config Fields"
+          },
+          "can_test": {
+            "type": "boolean",
+            "title": "Can Test"
           }
         },
         "type": "object",
@@ -4472,7 +4622,8 @@
           "key",
           "name",
           "capabilities",
-          "config_fields"
+          "config_fields",
+          "can_test"
         ],
         "title": "ExchangeResponse"
       },

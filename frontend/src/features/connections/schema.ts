@@ -12,6 +12,27 @@ export const nicknameSchema = z
   .refine((value) => [...value].length <= 64, "Use 64 characters or fewer.")
   .regex(/^\P{Cc}*$/u, "Remove the control characters.");
 
+/** A private key's shape: 32 bytes of hex, with or without 0x. No exchange setting is one. */
+const KEY_SHAPE = /^(0x)?[0-9a-fA-F]{64}$/;
+
+export const looksLikeKey = (value: string) => KEY_SHAPE.test(value.trim());
+
+export const KEY_MESSAGE = "That looks like a private key. Never paste one here. It was cleared.";
+
+/** Why a typed value cannot be right, found without asking the server. Empty is not a problem. */
+export function localProblems(fields: ConfigField[], values: ConfigValues): Record<string, string> {
+  const problems: Record<string, string> = {};
+  for (const { name, label, type, pattern } of fields) {
+    const value = values[name];
+    if (type !== "string" || typeof value !== "string" || value.trim() === "") continue;
+    if (looksLikeKey(value)) problems[name] = KEY_MESSAGE;
+    else if (pattern && !new RegExp(pattern).test(value.trim())) {
+      problems[name] = `${label} isn't in the right format.`;
+    }
+  }
+  return problems;
+}
+
 export function connectionSchema(exchanges: ExchangeResponse[]) {
   return z
     .object({
@@ -29,6 +50,9 @@ export function connectionSchema(exchanges: ExchangeResponse[]) {
             message: `${label} is required.`,
           });
         }
+      }
+      for (const [name, message] of Object.entries(localProblems(fields, config))) {
+        context.addIssue({ code: "custom", path: ["config", name], message });
       }
     });
 }

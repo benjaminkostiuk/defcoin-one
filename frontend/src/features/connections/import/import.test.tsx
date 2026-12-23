@@ -26,6 +26,7 @@ const exchange = (csv: boolean): ExchangeResponse => ({
   key: "variational",
   name: "Variational",
   config_fields: [],
+  can_test: false,
   capabilities: { csv, api: false, funding: false, orders: false, positions: false },
 });
 
