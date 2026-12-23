@@ -54,6 +54,7 @@ class LoginAttempt(Base):
 
 # Index names are also how the API tells which rule a failed write broke.
 NICKNAME_INDEX = "connections_nickname_live"
+ADDRESS_INDEX = "connections_hyperliquid_address_live"
 
 
 class Connection(Base):
@@ -81,6 +82,12 @@ class Connection(Base):
             func.lower(nickname),
             unique=True,
             postgresql_where=deleted_at.is_(None),
+        ),
+        Index(
+            ADDRESS_INDEX,
+            text("lower(config->>'address')"),
+            unique=True,
+            postgresql_where=text("exchange = 'hyperliquid' AND deleted_at IS NULL"),
         ),
     )
 

@@ -13,6 +13,7 @@ def test_operation_ids_are_short_and_unique() -> None:
     ids = [operation["operationId"] for path in paths.values() for operation in path.values()]
 
     assert sorted(ids) == [
+        "check_connection",
         "create_connection",
         "delete_connection",
         "export_trades",

@@ -1,5 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CircleCheck, CircleX } from "lucide-react";
 import { useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import {
@@ -29,6 +30,8 @@ import { ConfigFields } from "@/features/connections/ConfigFields";
 import { fieldErrors, requestErrorMessage } from "@/features/connections/formErrors";
 import { NicknameField } from "@/features/connections/NicknameField";
 import { configToSend, connectionSchema, defaultConfig } from "@/features/connections/schema";
+import { type CheckStatus, useConfigCheck } from "@/features/connections/useConfigCheck";
+import { cn } from "@/lib/utils";
 
 /** Mounted only while open, so every opening starts empty. */
 export function AddConnectionDialog({
@@ -51,7 +54,14 @@ export function AddConnectionDialog({
   });
   const { errors } = form.formState;
   const selected = useWatch({ control: form.control, name: "exchange" });
-  const configFields = exchanges.find(({ key }) => key === selected)?.config_fields ?? [];
+  const chosen = exchanges.find(({ key }) => key === selected);
+  const configFields = chosen?.config_fields ?? [];
+  const config = useWatch({ control: form.control, name: "config" });
+  const check = useConfigCheck({
+    exchange: chosen,
+    config,
+    clear: (name) => form.setValue(`config.${name}`, ""),
+  });
 
   const create = useMutation({
     ...createConnectionMutation(),
@@ -72,6 +82,8 @@ export function AddConnectionDialog({
   });
 
   const submit = form.handleSubmit(({ exchange, nickname, config }) => {
+    // Nothing is created until the latest settings have passed the exchange's check.
+    if (!check.passed) return;
     setFailure(null);
     create.mutate({
       body: { exchange, nickname, config: configToSend(configFields, config) },
@@ -127,18 +139,76 @@ export function AddConnectionDialog({
               )}
             />
             <NicknameField autoFocus error={errors.nickname} {...form.register("nickname")} />
-            <ConfigFields fields={configFields} control={form.control} />
+            <ConfigFields fields={configFields} control={form.control} problems={check.messages} />
+            <CheckLine
+              status={check.status}
+              exchange={chosen?.name ?? ""}
+              rejection={check.rejection}
+              onRetry={check.retry}
+            />
           </FieldGroup>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />} disabled={create.isPending}>
               Cancel
             </DialogClose>
-            <Button type="submit" disabled={create.isPending}>
+            <Button type="submit" disabled={create.isPending || !check.passed}>
               {create.isPending ? "Adding…" : "Add"}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function checkText(status: CheckStatus, exchange: string, rejection: string | undefined) {
+  switch (status) {
+    case "checking":
+      return `Checking with ${exchange}…`;
+    case "passed":
+      return "Connection Successful";
+    case "rejected":
+      return rejection ?? `${exchange} didn't accept these settings.`;
+    case "unreachable":
+      return `Couldn't check with ${exchange}. Nothing can be added until it does.`;
+    default:
+      return null;
+  }
+}
+
+/** The result of the check: a tick or a cross with words, so colour is never the only cue. */
+function CheckLine({
+  status,
+  exchange,
+  rejection,
+  onRetry,
+}: {
+  status: CheckStatus;
+  exchange: string;
+  rejection: string | undefined;
+  onRetry: () => void;
+}) {
+  const text = checkText(status, exchange, rejection);
+  if (!text) return null;
+  const failed = status === "rejected" || status === "unreachable";
+  return (
+    <p
+      role={failed ? "alert" : "status"}
+      className={cn(
+        "flex items-center gap-2 text-sm",
+        status === "passed" && "font-medium text-win",
+        failed && "font-medium text-destructive",
+        !failed && status !== "passed" && "text-muted-foreground",
+      )}
+    >
+      {status === "passed" && <CircleCheck aria-hidden className="size-4 shrink-0" />}
+      {failed && <CircleX aria-hidden className="size-4 shrink-0" />}
+      {text}
+      {status === "unreachable" && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </p>
   );
 }

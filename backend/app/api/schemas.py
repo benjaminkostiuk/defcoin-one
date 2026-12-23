@@ -101,6 +101,11 @@ class ConfigField(BaseModel):
     type: Literal["boolean", "string"]
     required: bool
     default: bool | str | None
+    # Help to show with the input.
+    description: str | None
+    # A regular expression the text must match. The browser uses it to skip a request that
+    # cannot succeed, and the server still decides.
+    pattern: str | None
 
 
 class ExchangeResponse(BaseModel):
@@ -108,6 +113,8 @@ class ExchangeResponse(BaseModel):
     name: str
     capabilities: Capabilities
     config_fields: list[ConfigField]
+    # Whether `POST /connections/test` can check this exchange's settings with the exchange.
+    can_test: bool
 
 
 class ExchangeList(BaseModel):
@@ -122,6 +129,17 @@ class ConnectionCreate(BaseModel):
     nickname: Nickname
     # Checked against the exchange's own model.
     config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectionTest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exchange: str
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectionTestResult(BaseModel):
+    ok: bool
 
 
 class ConnectionUpdate(BaseModel):

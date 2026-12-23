@@ -30,7 +30,7 @@ class StandInConfig(BaseModel):
     flag: StrictBool = Field(default=True, title="A setting")
 
 
-# No exchange has a setting yet, so config handling is tested against a stand-in that does.
+# Variational has no setting, so config handling is tested against a stand-in that does.
 @pytest.fixture
 def with_a_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     adapter = VariationalAdapter()
@@ -67,40 +67,41 @@ def send(api: TestClient, method: str, path: str, body: str) -> Response:
     return response
 
 
+def exchange_item(key: str) -> dict[str, Any]:
+    items = client().get(EXCHANGES, headers=BEARER).json()["items"]
+    [item] = [item for item in items if item["key"] == key]
+    item_: dict[str, Any] = item
+    return item_
+
+
 def test_variational_has_no_settings() -> None:
     # No database: the list comes from code, and the API key needs no session lookup.
-    response = client().get(EXCHANGES, headers=BEARER)
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "items": [
-            {
-                "key": "variational",
-                "name": "Variational",
-                "capabilities": {
-                    "csv": True,
-                    "api": False,
-                    "funding": False,
-                    "orders": False,
-                    "positions": False,
-                },
-                "config_fields": [],
-            }
-        ]
+    assert exchange_item("variational") == {
+        "key": "variational",
+        "name": "Variational",
+        "capabilities": {
+            "csv": True,
+            "api": False,
+            "funding": False,
+            "orders": False,
+            "positions": False,
+        },
+        "config_fields": [],
+        "can_test": False,
     }
 
 
 @pytest.mark.usefixtures("with_a_setting")
 def test_exchanges_describe_their_settings() -> None:
-    [item] = client().get(EXCHANGES, headers=BEARER).json()["items"]
-
-    assert item["config_fields"] == [
+    assert exchange_item("variational")["config_fields"] == [
         {
             "name": "flag",
             "label": "A setting",
             "type": "boolean",
             "required": False,
             "default": True,
+            "description": None,
+            "pattern": None,
         }
     ]
 

@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from app.api.schemas import ConfigField, ExchangeList, ExchangeResponse
 from app.core.errors import error_responses
+from app.exchanges.base import ConfigChecker
 from app.exchanges.registry import ADAPTERS
 
 router = APIRouter(prefix="/exchanges", tags=["exchanges"])
@@ -21,6 +22,10 @@ def config_fields(model: type[BaseModel]) -> list[ConfigField]:
             type=FIELD_TYPES[field.annotation],
             required=field.is_required(),
             default=None if field.is_required() else field.get_default(),
+            description=field.description,
+            pattern=next(
+                (str(rule.pattern) for rule in field.metadata if hasattr(rule, "pattern")), None
+            ),
         )
         for name, field in model.model_fields.items()
     ]
@@ -35,6 +40,7 @@ def list_exchanges() -> ExchangeList:
                 name=adapter.name,
                 capabilities=adapter.capabilities,
                 config_fields=config_fields(adapter.config_model),
+                can_test=isinstance(adapter, ConfigChecker),
             )
             for adapter in ADAPTERS.values()
         ]

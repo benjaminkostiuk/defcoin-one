@@ -9,14 +9,39 @@ const exchange = (
   key: string,
   name: string,
   config_fields: ConfigField[] = [],
+  can_test = false,
 ): ExchangeResponse => ({
   key,
   name,
   config_fields,
+  can_test,
   capabilities: { csv: true, api: false, funding: false, orders: false, positions: false },
 });
 
 const VARIATIONAL = exchange("variational", "Variational");
+
+const PLAIN = { default: null, description: null, pattern: null };
+
+const ADDRESS = "0xAbCdEf0123456789aBcDeF0123456789abcdef01";
+const OTHER_ADDRESS = "0x1111111111111111111111111111111111111111";
+const PRIVATE_KEY = `0x${"ab12".repeat(16)}`;
+
+const HYPERLIQUID = exchange(
+  "hyperliquid",
+  "Hyperliquid",
+  [
+    {
+      name: "address",
+      label: "Wallet address",
+      type: "string",
+      required: true,
+      default: null,
+      description: "The 0x address of your account or sub-account. Never a private key.",
+      pattern: "^0x[0-9a-fA-F]{40}$",
+    },
+  ],
+  true,
+);
 
 const connection = (id: string, nickname: string): ConnectionResponse => ({
   id,
@@ -153,9 +178,16 @@ describe("add", () => {
   });
 
   const SETTINGS: ConfigField[] = [
-    { name: "account", label: "Account", type: "string", required: true, default: null },
-    { name: "note", label: "Note", type: "string", required: false, default: null },
-    { name: "testnet", label: "Testnet", type: "boolean", required: false, default: false },
+    { ...PLAIN, name: "account", label: "Account", type: "string", required: true },
+    { ...PLAIN, name: "note", label: "Note", type: "string", required: false },
+    {
+      ...PLAIN,
+      name: "testnet",
+      label: "Testnet",
+      type: "boolean",
+      required: false,
+      default: false,
+    },
   ];
 
   test("builds inputs from any exchange's settings (C-5)", async () => {
@@ -240,6 +272,190 @@ describe("add", () => {
     await screen.findByText(message);
     screen.getByRole("dialog");
     expect(screen.getByLabelText<HTMLInputElement>("Nickname").value).toBe("Main");
+  });
+});
+
+describe("add with a check by the exchange", () => {
+  const checks: unknown[] = [];
+
+  const answers = {
+    pass: () => HttpResponse.json({ ok: true }),
+    reject: () =>
+      HttpResponse.json(
+        {
+          error: {
+            code: "invalid_request",
+            message: "The request is not valid",
+            fields: { "config.address": "No Hyperliquid account has used this address" },
+          },
+        },
+        { status: 422 },
+      ),
+    down: () =>
+      HttpResponse.json(
+        { error: { code: "exchange_unreachable", message: "Couldn't reach Hyperliquid" } },
+        { status: 503 },
+      ),
+  };
+
+  function open(answer: () => Response | Promise<Response> = answers.pass) {
+    checks.length = 0;
+    const backend = fakeConnections([], [HYPERLIQUID]);
+    server.use(
+      http.post("*/api/v1/connections/test", async ({ request }) => {
+        checks.push(await request.json());
+        return answer();
+      }),
+    );
+    renderApp("/connections");
+    return backend;
+  }
+
+  const addButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Add" });
+
+  test("Add waits for the pasted address to pass, then creates it", async () => {
+    const backend = open();
+    await openAdd("Main");
+    expect(screen.getByText(/Never a private key/)).toBeTruthy();
+    expect(addButton().disabled).toBe(true);
+
+    type("Wallet address", ADDRESS);
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("Connection Successful");
+    expect(status.querySelector("svg")).not.toBeNull();
+    expect(checks).toEqual([{ exchange: "hyperliquid", config: { address: ADDRESS } }]);
+    await click("Add");
+    await closed();
+    expect(backend.created).toEqual([
+      { exchange: "hyperliquid", nickname: "Main", config: { address: ADDRESS } },
+    ]);
+  });
+
+  test.each([
+    ["a private key", PRIVATE_KEY, "That looks like a private key. Never paste one here."],
+    ["a private key without 0x", PRIVATE_KEY.slice(2), "That looks like a private key."],
+    ["a short address", ADDRESS.slice(0, -1), "Wallet address isn't in the right format."],
+    ["no 0x", ADDRESS.slice(2), "Wallet address isn't in the right format."],
+  ])("%s is never sent to be checked", async (_case, pasted, message) => {
+    open();
+    await openAdd("Main");
+
+    type("Wallet address", pasted);
+
+    await screen.findByText(new RegExp(message.replace(/[.]/g, "\\.")));
+    expect(addButton().disabled).toBe(true);
+    expect(checks).toEqual([]);
+    // A key does not stay in the box.
+    const typed = screen.getByLabelText<HTMLInputElement>("Wallet address").value;
+    expect(typed).toBe(pasted === PRIVATE_KEY || pasted === PRIVATE_KEY.slice(2) ? "" : pasted);
+  });
+
+  test("an address the exchange refuses keeps Add disabled and says why", async () => {
+    const backend = open(answers.reject);
+    await openAdd("Main");
+
+    type("Wallet address", ADDRESS);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("No Hyperliquid account has used this address");
+    expect(alert.querySelector("svg")).not.toBeNull();
+    expect(addButton().disabled).toBe(true);
+    expect(backend.created).toEqual([]);
+  });
+
+  test("an exchange that cannot be reached blocks Add until a retry passes", async () => {
+    let answer = answers.down;
+    const backend = open(() => answer());
+    await openAdd("Main");
+
+    type("Wallet address", ADDRESS);
+
+    await screen.findByText(/Couldn't check with Hyperliquid/);
+    expect(addButton().disabled).toBe(true);
+    answer = answers.pass;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("Connection Successful");
+    await click("Add");
+    await closed();
+    expect(backend.created).toHaveLength(1);
+  });
+
+  test("Enter cannot submit past the check", async () => {
+    const backend = open(answers.reject);
+    await openAdd("Main");
+    type("Wallet address", ADDRESS);
+    await screen.findByText("No Hyperliquid account has used this address");
+
+    const form = screen.getByRole("dialog").querySelector("form");
+    fireEvent.submit(form as HTMLFormElement);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(backend.created).toEqual([]);
+  });
+
+  test("editing the address drops the pass until the new one is checked", async () => {
+    const releases: (() => void)[] = [];
+    open(
+      () =>
+        new Promise<Response>((resolve) => {
+          releases.push(() => resolve(answers.pass()));
+        }),
+    );
+    await openAdd("Main");
+
+    type("Wallet address", ADDRESS);
+    await waitFor(() => expect(releases).toHaveLength(1));
+    type("Wallet address", OTHER_ADDRESS);
+    await waitFor(() => expect(releases).toHaveLength(2));
+    // The answer for the old address comes back late and must not count.
+    releases[0]();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(addButton().disabled).toBe(true);
+    expect(screen.getByText("Checking with Hyperliquid…")).toBeTruthy();
+
+    releases[1]();
+    await screen.findByText("Connection Successful");
+    expect(addButton().disabled).toBe(false);
+    expect(checks).toEqual([
+      { exchange: "hyperliquid", config: { address: ADDRESS } },
+      { exchange: "hyperliquid", config: { address: OTHER_ADDRESS } },
+    ]);
+  });
+
+  test("a duplicate address shows on the field when adding", async () => {
+    open();
+    server.use(
+      http.post("*/api/v1/connections", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "address_taken",
+              message: "Another connection already uses this address",
+              fields: { "config.address": "Already connected" },
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    await openAdd("Main");
+    type("Wallet address", ADDRESS);
+    await screen.findByText("Connection Successful");
+
+    await click("Add");
+
+    await screen.findByText("Already connected");
+  });
+
+  test("an exchange with no check is not held back", async () => {
+    fakeConnections([]);
+    renderApp("/connections");
+
+    await openAdd("Main");
+
+    expect(addButton().disabled).toBe(false);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
 

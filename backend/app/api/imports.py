@@ -15,7 +15,7 @@ from app.api.schemas import (
 from app.core.errors import ApiError, error_responses
 from app.db.models import Connection, SyncRun
 from app.db.session import database_session
-from app.exchanges.base import ExchangeAdapter, ParsedRow, RowError
+from app.exchanges.base import CsvAdapter, ParsedRow, RowError
 from app.exchanges.registry import ADAPTERS
 from app.ingest.csv_file import MAX_FILE_BYTES, CsvRow, read_rows
 from app.ingest.fills import classify, conflicting_ids, stored_fills, write_fills
@@ -23,14 +23,14 @@ from app.ingest.fills import classify, conflicting_ids, stored_fills, write_fill
 router = APIRouter(prefix="/connections/{connection_id}", tags=["imports"])
 
 
-def csv_adapter(connection: Connection) -> ExchangeAdapter:
+def csv_adapter(connection: Connection) -> CsvAdapter:
     adapter = ADAPTERS[connection.exchange]
-    if not adapter.capabilities.csv:
+    if not (adapter.capabilities.csv and isinstance(adapter, CsvAdapter)):
         raise ApiError(409, "csv_not_supported", "This exchange has no CSV import")
     return adapter
 
 
-def parse_one(adapter: ExchangeAdapter, row: CsvRow) -> ParsedRow | str:
+def parse_one(adapter: CsvAdapter, row: CsvRow) -> ParsedRow | str:
     """The parsed row, or why it cannot be read."""
     if row.values is None:
         return "The row does not have one value for each column"
