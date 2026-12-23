@@ -524,6 +524,35 @@ class CalendarResponse(BaseModel):
     months: list[CalendarMonth]
 
 
+PortfolioRange = Literal["7d", "30d", "6m", "ytd", "1y", "5y"]
+
+
+class PortfolioPoint(BaseModel):
+    # An ET day.
+    date: date
+    # What the trades closed that day made, net of fees and funding.
+    net_pnl: Amount
+    # The running total through the end of that day, from the first trade ever.
+    cumulative_pnl: Amount
+
+
+class PortfolioPnl(BaseModel):
+    range: PortfolioRange
+    # The window, both ET days included. It ends today.
+    from_date: date
+    to_date: date
+    # The total of every trade closed before the window.
+    starting_pnl: Amount
+    # The total at the end of the window.
+    ending_pnl: Amount
+    # `ending_pnl` less `starting_pnl`: what the window made.
+    change_pnl: Amount
+    # Closed trades in the window that have a net PnL.
+    trades: int
+    # One for every day of the window, trades or not.
+    points: list[PortfolioPoint]
+
+
 MatchSource = Literal["auto", "manual", "none"]
 
 

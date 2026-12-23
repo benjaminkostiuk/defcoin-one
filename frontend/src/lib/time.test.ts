@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 import {
   dateToDay,
   dayToDate,
+  formatAxisDay,
   formatChartTimeET,
   formatClockET,
   formatDateTimeET,
@@ -88,6 +89,16 @@ test.each([
   ["weekday-12h", "Mon, May 4 2026"],
 ] as const)("a day in the %s style", (style, expected) => {
   expect(formatDay("2026-05-04", style)).toBe(expected);
+});
+
+test.each([
+  ["2026-12-23", false, "Dec 23"],
+  ["2026-12-23", true, "Dec 23, 2026"],
+  // Neither the first of a month nor a daylight saving day moves.
+  ["2026-03-08", false, "Mar 8"],
+  ["2027-01-01", true, "Jan 1, 2027"],
+])("the axis label of %s (year: %s)", (day, year, expected) => {
+  expect(formatAxisDay(day, { year })).toBe(expected);
 });
 
 test.each([

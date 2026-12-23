@@ -16,6 +16,7 @@ from app.api import (
     imports,
     journal,
     market_data,
+    portfolio,
     records,
     sync,
     system,
@@ -125,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     protected.include_router(trades.router)
     protected.include_router(journal.router)
     protected.include_router(calendar.router)
+    protected.include_router(portfolio.router)
     protected.include_router(images.router)
     protected.include_router(export.router)
     app.include_router(public)
